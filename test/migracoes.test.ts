@@ -1,0 +1,139 @@
+// Aplica as migrações num banco vazio (netuno_test) e confere o resultado.
+// Pula, avisando, se as senhas não estiverem no .env (banco ainda não
+// preparado: scripts/preparar-banco.ps1).
+import assert from 'node:assert/strict'
+import { after, before, describe, it } from 'node:test'
+import pg from 'pg'
+import { executarDbmate } from '../src/banco/migracoes.js'
+import { nomeDoBanco, senhaConfigurada, urlBanco, type PapelBanco } from '../src/banco/url.js'
+
+const pronto = (['migrador', 'app', 'portal'] as const).every((p) => senhaConfigurada(p))
+const motivo = pronto ? false : 'defina as três senhas no .env e rode scripts/preparar-banco.ps1'
+
+const conectar = async (papel: PapelBanco) => {
+  const c = new pg.Client({ connectionString: urlBanco({ papel, teste: true }) })
+  await c.connect()
+  return c
+}
+
+const codigoDoErro = async (consulta: Promise<unknown>) => {
+  try {
+    await consulta
+  } catch (e) {
+    return (e as { code?: string }).code
+  }
+  return undefined
+}
+
+const PERMISSAO_NEGADA = '42501'
+
+describe('migrações em banco vazio', { skip: motivo }, () => {
+  let migrador: pg.Client
+
+  before(async () => {
+    const nome = nomeDoBanco({ teste: true })
+    // Trava: só apaga um banco cujo nome termina em _test.
+    assert.match(nome, /_test$/)
+    migrador = await conectar('migrador')
+    const atual = await migrador.query('select current_database() as nome')
+    assert.equal(atual.rows[0].nome, nome)
+    await migrador.query('drop schema if exists portal cascade')
+    await migrador.query('drop schema public cascade')
+    await migrador.query('create schema public')
+  })
+
+  after(async () => {
+    await migrador?.end()
+  })
+
+  it('aplica tudo do zero', () => {
+    const r = executarDbmate('migrate', { teste: true, saida: 'capturar' })
+    assert.equal(r.status, 0, r.saida.replace(/postgres:\/\/\S+/g, '[url]'))
+  })
+
+  it('cria tabelas, views do portal e dados iniciais', async () => {
+    const t = await migrador.query(
+      `select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_name in
+       ('empresas','processos','pi_contador','auditoria','numerarios','usuarios','link_otp')`,
+    )
+    assert.equal(t.rows[0].n, 7)
+    const v = await migrador.query(`select count(*)::int as n from information_schema.views where table_schema = 'portal'`)
+    assert.equal(v.rows[0].n, 8)
+    const c = await migrador.query('select (select count(*) from tributos_catalogo)::int as t, (select count(*) from configuracao_seguranca)::int as s, (select count(*) from preferencias_sistema)::int as p, (select ultimo_numero from pi_contador) as u')
+    assert.deepEqual(c.rows[0], { t: 6, s: 1, p: 1, u: 0 })
+  })
+
+  it('CNPJ não é único no banco', async () => {
+    for (let i = 0; i < 2; i++) {
+      await migrador.query(`insert into empresas (nome_fantasia, razao_social, cnpj) values ('A', 'A', '11.222.333/0001-81')`)
+    }
+  })
+
+  it('numera o PI pelo contador, sem saltos e ignorando o que o cliente mandar', async () => {
+    const app = await conectar('app')
+    try {
+      const emp = (await app.query(`select id from empresas limit 1`)).rows[0].id
+      const criar = async () =>
+        (await app.query(`insert into processos (cliente_id, modal, numero) values ($1, 'maritimo', 'PI-999') returning numero`, [emp]))
+          .rows[0].numero
+      assert.equal(await criar(), 'PI-1')
+      await app.query('begin')
+      await criar()
+      await app.query('rollback')
+      assert.equal(await criar(), 'PI-2')
+      const bd = await app.query('select ultimo_numero from pi_contador')
+      assert.equal(bd.rows[0].ultimo_numero, 2)
+    } finally {
+      await app.end()
+    }
+  })
+
+  it('netuno_app: DML sim, DDL não, auditoria só INSERT e SELECT', async () => {
+    const app = await conectar('app')
+    try {
+      await app.query(`insert into auditoria (acao, entidade) values ('teste.criada', 'teste')`)
+      assert.equal((await app.query('select count(*)::int as n from auditoria')).rows[0].n, 1)
+      assert.equal(await codigoDoErro(app.query(`update auditoria set acao = 'x'`)), PERMISSAO_NEGADA)
+      assert.equal(await codigoDoErro(app.query('delete from auditoria')), PERMISSAO_NEGADA)
+      assert.equal(await codigoDoErro(app.query('truncate auditoria')), PERMISSAO_NEGADA)
+      assert.equal(await codigoDoErro(app.query('create table intruso (id int)')), PERMISSAO_NEGADA)
+      assert.equal(await codigoDoErro(app.query('drop table empresas')), '42501')
+      assert.equal(await codigoDoErro(app.query('select * from portal.processos')), PERMISSAO_NEGADA)
+    } finally {
+      await app.end()
+    }
+  })
+
+  it('auditoria é append-only até para o dono (trigger)', async () => {
+    assert.equal(await codigoDoErro(migrador.query(`update auditoria set acao = 'x'`)), PERMISSAO_NEGADA)
+    assert.equal(await codigoDoErro(migrador.query('delete from auditoria')), PERMISSAO_NEGADA)
+    assert.equal(await codigoDoErro(migrador.query('truncate auditoria')), PERMISSAO_NEGADA)
+  })
+
+  it('netuno_portal_leitura: só lê as views do portal', async () => {
+    const portal = await conectar('portal')
+    try {
+      assert.equal((await portal.query('select count(*)::int as n from portal.processos')).rows[0].n, 2)
+      assert.equal(await codigoDoErro(portal.query('select * from public.empresas')), PERMISSAO_NEGADA)
+      assert.equal(await codigoDoErro(portal.query('select * from public.usuarios')), PERMISSAO_NEGADA)
+      // transação somente leitura (55000) barra antes da checagem de privilégio
+      assert.ok(['55000', '25006', PERMISSAO_NEGADA].includes(String(await codigoDoErro(portal.query('delete from portal.processos')))))
+      assert.ok(['55000', '25006', PERMISSAO_NEGADA].includes(String(await codigoDoErro(portal.query('create table public.intruso (id int)')))))
+    } finally {
+      await portal.end()
+    }
+  })
+
+  it('desfaz e refaz as migrações (down funciona)', async () => {
+    for (let i = 0; i < 2; i++) {
+      const r = executarDbmate('rollback', { teste: true, saida: 'capturar' })
+      assert.equal(r.status, 0, r.saida.replace(/postgres:\/\/\S+/g, '[url]'))
+    }
+    const sobras = await migrador.query(
+      `select table_name from information_schema.tables where table_schema in ('public','portal') and table_name <> 'schema_migrations'`,
+    )
+    assert.deepEqual(sobras.rows, [])
+    const r = executarDbmate('migrate', { teste: true, saida: 'capturar' })
+    assert.equal(r.status, 0, r.saida.replace(/postgres:\/\/\S+/g, '[url]'))
+  })
+})
