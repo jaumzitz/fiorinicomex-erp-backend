@@ -12,10 +12,10 @@ API REST + PostgreSQL, a ser implantada em um VPS Hostinger (ainda não
 contratado). O front-end (React) fica em outro repositório,
 `../fiorinicomex-erp-frontend-claude`, e hoje roda sobre dados mockados.
 
-**Estado (Etapa 1):** esqueleto Fastify + `GET /api/saude`, migrações no
-formato dbmate (escritas, ainda não aplicadas num banco real) e script de
-preparação do banco. Rotas de negócio e autenticação virão nas etapas
-seguintes. Comandos e passos de banco: `README.md`.
+**Estado (Etapa 2):** Fastify, banco migrado, `GET /api/saude` e autenticação
+(Better Auth: e-mail, senha e TOTP; `GET /api/interno/eu`; primeiro admin por
+`npm run admin:criar`). Rotas de negócio (cadastros e processos) vêm na Etapa 3.
+Comandos e passos de banco: `README.md`.
 
 Comece por `docs/00-plano-de-trabalho.md`.
 

@@ -11,13 +11,15 @@
     "build": "tsc -p tsconfig.json",
     "start": "node --env-file-if-exists=.env dist/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
-    "test": "node --env-file-if-exists=.env --import tsx --test \"test/**/*.test.ts\"",
+    "test": "node --env-file-if-exists=.env --import tsx --test --test-concurrency=1 \"test/**/*.test.ts\"",
     "db:migrate": "node --env-file-if-exists=.env --import tsx scripts/db.ts up",
     "db:rollback": "node --env-file-if-exists=.env --import tsx scripts/db.ts rollback",
     "db:status": "node --env-file-if-exists=.env --import tsx scripts/db.ts status",
-    "db:nova": "node --env-file-if-exists=.env --import tsx scripts/db.ts new"
+    "db:nova": "node --env-file-if-exists=.env --import tsx scripts/db.ts new",
+    "admin:criar": "node --env-file-if-exists=.env --import tsx scripts/criar-admin.ts"
   },
   "dependencies": {
+    "better-auth": "^1.7.31",
     "fastify": "^5.12.10",
     "kysely": "^0.29.10",
     "pg": "^8.23.1",

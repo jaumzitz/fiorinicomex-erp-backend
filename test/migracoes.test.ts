@@ -63,6 +63,24 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
     assert.deepEqual(c.rows[0], { t: 6, s: 1, p: 1, u: 0 })
   })
 
+  it('tabelas do Better Auth: netuno_app usa, portal não enxerga', async () => {
+    const t = await migrador.query(
+      `select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_name in
+       ('auth_usuario','auth_sessao','auth_conta','auth_verificacao','auth_dois_fatores')`,
+    )
+    assert.equal(t.rows[0].n, 5)
+    const app = await conectar('app')
+    const portal = await conectar('portal')
+    try {
+      assert.equal((await app.query('select count(*)::int as n from auth_sessao')).rows[0].n, 0)
+      assert.equal(await codigoDoErro(portal.query('select * from public.auth_conta')), PERMISSAO_NEGADA)
+      assert.equal(await codigoDoErro(app.query('create table intruso2 (id int)')), PERMISSAO_NEGADA)
+    } finally {
+      await app.end()
+      await portal.end()
+    }
+  })
+
   it('CNPJ não é único no banco', async () => {
     for (let i = 0; i < 2; i++) {
       await migrador.query(`insert into empresas (nome_fantasia, razao_social, cnpj) values ('A', 'A', '11.222.333/0001-81')`)
@@ -125,7 +143,7 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
   })
 
   it('desfaz e refaz as migrações (down funciona)', async () => {
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const r = executarDbmate('rollback', { teste: true, saida: 'capturar' })
       assert.equal(r.status, 0, r.saida.replace(/postgres:\/\/\S+/g, '[url]'))
     }

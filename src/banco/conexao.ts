@@ -1,9 +1,37 @@
-import { Kysely, PostgresDialect, sql } from 'kysely'
+import { CamelCasePlugin, Kysely, PostgresDialect, sql, type Generated } from 'kysely'
 import pg from 'pg'
 
-/** Tipos das tabelas: preenchido a partir da Etapa 3. */
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface Banco {}
+export type PapelUsuario = 'admin' | 'desenvolvedor'
+
+/**
+ * Tipos das tabelas usadas pelo código. O `CamelCasePlugin` converte para o
+ * `snake_case` do banco. Tabelas do domínio entram a partir da Etapa 3; as
+ * `auth*` são do Better Auth (que acessa por conta própria).
+ */
+export interface Banco {
+  usuarios: {
+    id: Generated<string>
+    nome: string
+    email: string
+    cargo: string | null
+    criadoEm: Generated<Date>
+    ativo: Generated<boolean>
+    authId: string | null
+    papel: Generated<PapelUsuario>
+  }
+  auditoria: {
+    id: Generated<string>
+    criadoEm: Generated<Date>
+    usuarioId: string | null
+    grupo: PapelUsuario | null
+    acao: string
+    entidade: string
+    entidadeId: string | null
+    valorAnterior: string | null
+    valorNovo: string | null
+    ipTruncado: string | null
+  }
+}
 
 // `date` do Postgres chega como string 'YYYY-MM-DD', sem passar por Date (que
 // aplicaria o fuso do servidor e deslocaria o dia).
@@ -32,7 +60,11 @@ export function criarBanco({ url, max = 10, aoFalhar }: OpcoesConexao): Kysely<B
   })
   // Sem este ouvinte, uma queda de conexão ociosa derruba o processo.
   pool.on('error', () => aoFalhar?.())
-  return new Kysely<Banco>({ dialect: new PostgresDialect({ pool }) })
+  return new Kysely<Banco>({
+    dialect: new PostgresDialect({ pool }),
+    // `maintainNestedObjectKeys`: não renomeia chaves dentro de jsonb.
+    plugins: [new CamelCasePlugin({ maintainNestedObjectKeys: true })],
+  })
 }
 
 export async function bancoResponde(db: Kysely<Banco>): Promise<boolean> {

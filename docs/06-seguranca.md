@@ -130,6 +130,27 @@ Persistência na tabela singleton `configuracao_seguranca`, **não** em
 - **Não configuráveis na tela** (mudam com deploy): MFA obrigatório, política
   de senha, duração da sessão das contas.
 
+### 2.6 Estado da implementação (Etapa 2, 2026-12-22)
+
+Feito: Better Auth 1.7.31 com e-mail/senha (12 a 128) e TOTP obrigatório, sem
+auto-cadastro; cookie `__Host-` `SameSite=Strict`; verificação de `Origin` em toda
+escrita; limite por IP e bloqueio progressivo por conta; auditoria dos eventos
+`auth.*` (sem e-mail, senha, token ou código); primeiro admin por
+`npm run admin:criar`; e-mail de recuperação em arquivo (`tmp/emails`) em
+desenvolvimento.
+
+**Janela de cadastro do TOTP:** a conta nova entra só com a senha e cadastra o
+TOTP no primeiro acesso (o front já faz assim). Até esse momento, quem tiver a
+senha cadastra o *seu* segundo fator. Por isso: cadastre o TOTP do primeiro
+admin logo depois de criar a conta, e use senha longa e única.
+
+**Break-glass (pendente):** se o único admin perder o TOTP e os códigos de
+recuperação, falta um script de reset (a decidir na Etapa 3, junto com a
+gestão de usuários).
+
+**Limitação:** os limites de login ficam em memória (uma instância). Aceito
+para um VPS único; se houver mais de uma instância, mover para o banco.
+
 ## 3. Autorização na API
 
 - **Famílias de rotas separadas:** `/api/interno/*` (sessão interna),

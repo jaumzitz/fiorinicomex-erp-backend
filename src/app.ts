@@ -1,8 +1,20 @@
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } from 'fastify'
 import { ErroApi, corpoErro } from './api/erros.js'
+import type { Kysely } from 'kysely'
+import { registrarEu } from './api/eu.js'
 import { registrarSaude } from './api/saude.js'
+import type { Auth, UsuarioSessao } from './auth/auth.js'
+import { registrarRotasAuth, cabecalhosDe } from './auth/rotas.js'
+import { resolverSessao } from './auth/sessao.js'
+import type { TentativasLogin } from './auth/tentativas.js'
+import type { Banco } from './banco/conexao.js'
 
 declare module 'fastify' {
+  interface FastifyRequest {
+    /** Preenchido pelo guarda de sessão em toda rota que não é pública. */
+    usuario?: UsuarioSessao
+  }
+
   interface FastifyContextConfig {
     /** Exceção declarada ao "toda rota exige sessão". Só para rotas sem dado. */
     publica?: boolean
@@ -12,23 +24,38 @@ declare module 'fastify' {
 export interface OpcoesApp {
   bancoOk: () => Promise<boolean>
   logLevel?: string
+  /** Sem isto nenhuma rota protegida abre (negado por padrão). */
+  auth?: {
+    db: Kysely<Banco>
+    auth: Auth
+    urlPublica: string
+    origensPermitidas: string[]
+    trustProxy?: boolean
+    tentativas?: TentativasLogin
+  }
 }
 
-const caminhoDe = (url: string) => url.split('?')[0]
+const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+const caminhoDe = (url: string) => url.split('?')[0] ?? ''
 
 export async function criarApp(opcoes: OpcoesApp): Promise<FastifyInstance> {
   const app = Fastify({
+    trustProxy: opcoes.auth?.trustProxy ?? false,
+    bodyLimit: 64 * 1024,
     logger: {
       level: opcoes.logLevel ?? 'warn',
       serializers: {
         // Sem a query (pode carregar dado pessoal ou token) e sem headers.
-        req: (req) => ({ method: req.method, url: caminhoDe(req.url ?? '') }),
+        req: (req) => ({ method: req.method, url: caminhoDe(req.url ?? '').replace(/(\/reset-password\/)[^/]+/, '$1[token]') }),
       },
     },
     frameworkErrors: (_erro, _req, reply) => {
       void (reply as FastifyReply).code(400).send(corpoErro('requisicao_invalida', 'Requisição inválida.'))
     },
   })
+
+  const origens = new Set(opcoes.auth ? [opcoes.auth.urlPublica, ...opcoes.auth.origensPermitidas] : [])
 
   app.addHook('onRequest', async (req, reply) => {
     reply.headers({
@@ -38,11 +65,23 @@ export async function criarApp(opcoes: OpcoesApp): Promise<FastifyInstance> {
       'Cross-Origin-Resource-Policy': 'same-origin',
       'Referrer-Policy': 'same-origin',
     })
-    // Negado por padrão. A Etapa 2 troca este bloqueio pela verificação da
-    // sessão (Better Auth); rota sem `config.publica` nunca fica aberta.
-    if (req.routeOptions.config.publica !== true) {
+    // Escritas só de origem conhecida (CSRF, docs/06 seção 2.3). Sem Origin, recusa.
+    if (!METODOS_SEGUROS.has(req.method) && !origens.has(String(req.headers.origin ?? ''))) {
+      return reply.code(403).send(corpoErro('origem_invalida', 'Origem não permitida.'))
+    }
+    // Negado por padrão: rota sem `config.publica` exige sessão plena.
+    if (req.routeOptions.config.publica === true) return
+    const servico = opcoes.auth
+    const resultado = servico
+      ? await resolverSessao(servico.auth, servico.db, cabecalhosDe(req))
+      : ({ tipo: 'nao_autenticado' } as const)
+    if (resultado.tipo === 'totp_pendente') {
+      return reply.code(403).send(corpoErro('totp_pendente', 'Verificação em duas etapas pendente.'))
+    }
+    if (resultado.tipo !== 'ok') {
       return reply.code(401).send(corpoErro('nao_autenticado', 'Sessão ausente ou expirada.'))
     }
+    req.usuario = resultado.usuario
   })
 
   app.setErrorHandler((falha: FastifyError | ErroApi, req, reply) => {
@@ -65,6 +104,11 @@ export async function criarApp(opcoes: OpcoesApp): Promise<FastifyInstance> {
   app.setNotFoundHandler((_req, reply) => reply.code(404).send(corpoErro('nao_encontrado', 'Recurso não encontrado.')))
 
   registrarSaude(app, opcoes.bancoOk)
+  if (opcoes.auth) {
+    const { db, auth, urlPublica, tentativas } = opcoes.auth
+    registrarRotasAuth(app, { db, auth, urlPublica, tentativas })
+    registrarEu(app, db)
+  }
 
   return app
 }

@@ -114,23 +114,43 @@ estão marcados **[DECISÃO]**.
 |---|---|---|
 | `GET /interno/eu` | `Usuario` da sessão | Usado pelo front para montar `usuario`/`papel` ao restaurar a sessão e logo depois do segundo fator. Resolve por `auth_id`; `ativo = false` responde `401` (a API checa a cada request). |
 
-As rotas abaixo são do **Better Auth** (`/api/auth/*`). **Caminhos, corpos,
-respostas e códigos de erro precisam ser conferidos contra a versão instalada
-quando a API existir**: foram escritos sem ela. No front, tudo está
-concentrado em `src/lib/auth/provedor-api.ts`.
+As rotas abaixo são do **Better Auth** 1.7.31 (plugin `twoFactor`), **conferidas
+na versão instalada e cobertas por testes** (Etapa 2). Só estas existem; o
+resto de `/api/auth/*` responde `404` (sem `sign-up`, `update-user`,
+`two-factor/disable`...). Todo corpo é validado (`strict`): campo a mais,
+inclusive `trustDevice`, dá `422 validacao`. Toda escrita exige `Origin`
+conhecido (`403 origem_invalida`).
 
-| Passo | Rota suposta | Corpo | Resposta de que o front depende |
+| Passo | Rota | Corpo | Resposta |
 |---|---|---|---|
-| E-mail e senha | `POST /auth/sign-in/email` | `{ email, password }` | Com TOTP: `{ twoFactorRedirect: true }`. Sem TOTP (primeiro acesso): `{ user: { twoFactorEnabled: false } }` e uma sessão parcial |
-| Cadastrar TOTP | `POST /auth/two-factor/enable` | `{ password }` | `{ totpURI, backupCodes }` |
-| Código TOTP (login e confirmação do cadastro) | `POST /auth/two-factor/verify-totp` | `{ code }` | `200` e a sessão plena |
+| E-mail e senha | `POST /auth/sign-in/email` | `{ email, password }` | Com TOTP: `200 { twoFactorRedirect: true, twoFactorMethods }` e cookie de desafio (10 min), sem sessão. Sem TOTP (primeiro acesso): `200 { redirect: false, user: { twoFactorEnabled: false, ... } }` e sessão parcial. Nunca traz `token` no corpo. |
+| Cadastrar TOTP | `POST /auth/two-factor/enable` | `{ password }` | `{ method: "totp", totpURI, backupCodes }` (só com sessão) |
+| Código TOTP (login e confirmação do cadastro) | `POST /auth/two-factor/verify-totp` | `{ code }` | `200 { user }` e a sessão plena (cookie) |
 | Código de recuperação | `POST /auth/two-factor/verify-backup-code` | `{ code }` | idem; uso único |
-| Sair | `POST /auth/sign-out` | `{}` | apaga a sessão no banco |
-| Pedir redefinição | `POST /auth/request-password-reset` | `{ email, redirectTo }` | `200` igual exista a conta ou não |
-| Definir senha (recuperação e convite) | `POST /auth/reset-password` | `{ token, newPassword }` | `200` |
+| Sair | `POST /auth/sign-out` | `{}` | `200 { success: true }`; apaga a sessão no banco |
+| Pedir redefinição | `POST /auth/request-password-reset` | `{ email, redirectTo }` | `200` igual exista a conta ou não; `redirectTo` precisa ser origem permitida |
+| Definir senha (recuperação e convite) | `POST /auth/reset-password` | `{ token, newPassword }` | `200 { status: true }`; uso único; revoga as sessões |
+| Link do e-mail | `GET /auth/reset-password/{token}?callbackURL=...` | | `302` para `redirectTo?token=...` (ou `?error=INVALID_TOKEN`) |
 
-Etapa do segundo fator vencida: o front espera o código
-`INVALID_TWO_FACTOR_COOKIE` e volta à senha.
+Erros das rotas `/auth/*` vêm do Better Auth como `{ message, code }` (ex.:
+`INVALID_EMAIL_OR_PASSWORD` 401, `INVALID_CODE` 401,
+`INVALID_TWO_FACTOR_COOKIE` 401, `TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE` 400,
+`PASSWORD_TOO_SHORT` 400, `INVALID_TOKEN` 400). Exceções no nosso formato
+`{ codigo, mensagem }`: `422 validacao`, `403 origem_invalida`,
+`403 totp_pendente` e `429 limite_excedido` (com `Retry-After`).
+
+Etapa do segundo fator vencida: `401 INVALID_TWO_FACTOR_COOKIE`; o front volta
+à senha.
+
+**Cookies:** `__Host-netuno.session_token` (e `__Host-netuno.two_factor` durante
+o desafio): `HttpOnly; Secure; SameSite=Strict; Path=/`, sem `Domain`. Sessão de
+7 dias renovada por uso, com teto absoluto de 30 dias.
+
+**Limites (Etapa 2):** por IP no Better Auth (login 5/min, TOTP e código de
+recuperação 6/min, recuperação de senha 5 por 10 min), mais bloqueio
+progressivo por conta no login (5 falhas: 1 min, dobrando até 60 min) e
+bloqueio do TOTP por conta (10 erros: 15 min). Em memória: valem para uma
+instância e zeram ao reiniciar.
 
 **O que a API precisa garantir** (o front não é barreira):
 

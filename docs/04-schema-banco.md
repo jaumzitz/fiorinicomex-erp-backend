@@ -362,7 +362,11 @@ erDiagram
 > `USUARIOS.id` não é a chave da conta de autenticação: a ligação é por
 > `auth_id` (único, nullable), tanto em `usuarios` quanto em
 > `portal_usuarios`. `usuarios.papel` é `admin` (padrão) ou `desenvolvedor`.
-> As tabelas do Better Auth entram numa migração própria, junto com a API.
+> As tabelas do Better Auth (Etapa 2) estão em
+> `db/migrations/20261222000000_better_auth.sql`: `auth_usuario`, `auth_sessao`,
+> `auth_conta` (hash da senha), `auth_verificacao` e `auth_dois_fatores` (TOTP
+> cifrado). `usuarios.auth_id` é FK para `auth_usuario(id)` (`on delete set null`).
+> São infraestrutura: o front nunca as vê. O Kysely usa `CamelCasePlugin`.
 > `EMPRESA_CONFIG`, `PREFERENCIAS_SISTEMA` e `CONFIGURACAO_SEGURANCA` são
 > tabelas singleton (uma única linha, reforçada por índice único parcial) —
 > só `CONFIGURACAO_SEGURANCA` se liga a outra tabela (`atualizado_por`).

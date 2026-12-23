@@ -12,13 +12,18 @@ Requer Node 22+ e PostgreSQL instalado (sem Docker).
 
 ```
 npm install
-copy .env.example .env      # preencha as três senhas (NETUNO_*_SENHA)
+copy .env.example .env      # preencha as três senhas (NETUNO_*_SENHA) e BETTER_AUTH_SECRET
 powershell -ExecutionPolicy Bypass -File scripts\preparar-banco.ps1   # você executa; pede a senha do superusuário
 npm run db:migrate              # banco de desenvolvimento
 npm run db:migrate -- teste     # banco de teste (opcional; os testes o recriam)
+npm run admin:criar             # cria o primeiro administrador (senha oculta no terminal)
 npm run dev                     # API em http://127.0.0.1:3000/api/saude
 npm run typecheck && npm test && npm run build
 ```
+
+Os e-mails de recuperação, em desenvolvimento, são gravados em `tmp/emails/`
+(ignorada pelo git); abra o arquivo para pegar o link. Os testes rodam em série
+(`--test-concurrency=1`) porque compartilham o banco `netuno_test`.
 
 O `.env` nunca vai para o git. `npm test` pula os testes de migração, com
 aviso, enquanto as senhas não estiverem no `.env`. O teste de migração apaga e

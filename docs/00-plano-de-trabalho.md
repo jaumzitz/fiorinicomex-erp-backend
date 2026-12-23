@@ -39,6 +39,12 @@ e há um teste que aplica as migrações num banco vazio.
 
 ## Etapa 2: autenticação
 
+**Status (2026-12-22):** implementada e testada (ver `docs/06`, seção 2.6, e
+`docs/07`, seção 2.1). Falta o usuário definir `BETTER_AUTH_SECRET` no `.env`,
+rodar `npm run db:migrate` (já aplicada em dev e teste) e criar o admin com
+`npm run admin:criar`. Convite de usuários e o reset de TOTP (break-glass)
+ficam para a Etapa 3, com a gestão de usuários.
+
 Better Auth com e-mail e senha + TOTP obrigatório, sem auto-cadastro; script
 que cria o primeiro administrador; `GET /api/interno/eu`; verificação de
 `Origin`; limite de tentativas; auditoria. Em desenvolvimento, o e-mail de
