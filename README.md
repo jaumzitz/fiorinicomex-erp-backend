@@ -26,7 +26,9 @@ npm run typecheck && npm test && npm run build
 perdeu o TOTP ou a senha (só no servidor; ver `docs/06`, seção 2.7).
 
 Os e-mails de recuperação e de convite, em desenvolvimento, são gravados em `tmp/emails/`
-(ignorada pelo git); abra o arquivo para pegar o link. Os testes rodam em série
+(ignorada pelo git); abra o arquivo para pegar o link. Anexos, logo e ícone ficam em
+`ARMAZENAMENTO_DIR` (padrão `tmp/armazenamento/`, também ignorada); em produção use um caminho
+absoluto fora do repositório. Os testes usam uma pasta temporária do sistema. Os testes rodam em série
 (`--test-concurrency=1`) porque compartilham o banco `netuno_test`.
 
 O `.env` nunca vai para o git. `npm test` pula os testes de migração, com

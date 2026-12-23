@@ -85,5 +85,37 @@ ligado (`docs/07`, seção 2.7). O que muda ou precisa de atenção no front:
 8. **Dados de demonstração** (`npm run seed:demo` no back-end) reproduzem o mock
    com ids em UUID novos: não dependa de ids como `emp-1` nem `pi-1` em testes
    do front contra a API.
-9. **Ainda não existem** (Etapa 4 em diante): anexos, imagens da empresa, link do
+9. **Ainda não existem** (Etapa 5 em diante): link do
    PI, `GET .../auditoria`, versão esperada no `PATCH` e `Idempotency-Key`.
+
+## Etapa 4: anexos e imagens da empresa (2026-12-24)
+
+Rotas e regras em `docs/07`, seção 2.8. O que o front precisa fazer ou saber:
+
+1. **Upload**: `POST /api/interno/processos/{id}/anexos` com `FormData` e **um** campo
+   `arquivo` (nenhum campo extra: `visivelNoPortal` não vai no upload; depois use o `PATCH`).
+   Um arquivo por requisição; vários arquivos = várias chamadas em sequência (cada resposta é o
+   PI completo, a última tem todos). **Não defina `Content-Type`** (o navegador coloca o
+   `boundary`). Idem para `POST /api/interno/empresa-config/imagens/{logo|icone}`, campo `arquivo`.
+2. **A resposta é o PI completo**, não o `Anexo` nem `204` (como produtos e comentários): `POST`
+   `201`, `PATCH` e `DELETE` `200`. Se o front preferir `Anexo`/`204` como em `docs/07`, 2.2,
+   é uma troca de uma linha na API.
+3. **`Anexo.url` deixa de existir.** O link de abrir e o botão de baixar usam
+   `/api/interno/processos/{processoId}/anexos/{anexoId}/download` (cookie de sessão, mesma
+   origem). PDF, planilha e documentos baixam (`attachment`); só imagem abre inline. A miniatura
+   da linha pode usar a mesma URL para imagens (`<img src>` funciona com o cookie).
+4. **Erros de upload** (`422 validacao`, `campos: [{ campo: "arquivo", motivo }]`): `acima_do_maximo`
+   (25 MB; imagens da empresa 2 MB e 4096 px/1024 px), `tipo_nao_permitido`, `arquivo_vazio`,
+   `obrigatorio`, `campo_nao_permitido`, `imagem_invalida`; `415 tipo_conteudo_invalido` se o corpo
+   não for multipart. Tipos aceitos: PDF, PNG, JPEG, WebP, XLSX, XLS, DOCX, CSV e XML (a lista decide
+   pelo conteúdo; o filtro `accept` do `<input>` é só comodidade). SVG, HTML, ZIP, `.doc`, `.txt` e
+   planilhas com macro são recusados. Validar tamanho no cliente antes de enviar evita subir 25 MB à toa.
+5. **Nome do anexo**: o servidor sanitiza (sem caminho, sem caracteres de controle) e corrige a
+   extensão para a do tipo real (`foto.exe` com PDF dentro vira `foto.exe.pdf`). `nomeArquivo` volta
+   no PI; mostre o que a API devolveu, não o nome local. `nomeOriginal` é o nome enviado sanitizado.
+6. **`EmpresaConfig.logoHorizontalUrl` / `iconeUrl`** passam a vir depois do upload, como
+   `/api/interno/empresa-config/imagens/logo?v=<uuid>`; usar direto em `<img src>`. Cada upload muda
+   o `v` (cache). `DELETE` devolve a `EmpresaConfig` sem a URL. **A rota exige sessão**: a tela de login
+   não consegue mostrar o logo da empresa. Se isso for necessário, é uma exceção pública a decidir.
+7. O proxy do Vite precisa repassar `multipart/form-data` sem alterar o corpo (o padrão já faz).
+   Limite de 25 MB no corpo; em produção o Caddy também precisa aceitar (padrão sem limite).

@@ -92,6 +92,39 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
     assert.equal(await codigoDoErro(migrador.query(`insert into empresas (nome_fantasia, razao_social) values ('C', 'C'), ('D', 'D')`)), undefined)
   })
 
+  it('caminhos de arquivo só aceitam o formato gerado pelo servidor (sem traversal)', async () => {
+    const u = '11111111-1111-4111-8111-111111111111'
+    const CHECK = '23514'
+    // Tudo numa transação desfeita no fim: o banco fica como estava.
+    await migrador.query('begin')
+    try {
+      let n = 0
+      const tentar = async (sql: string, v: unknown[] = []) => {
+        const ponto = `p${n++}`
+        await migrador.query(`savepoint ${ponto}`)
+        const codigo = await codigoDoErro(migrador.query(sql, v))
+        await migrador.query(codigo ? `rollback to savepoint ${ponto}` : `release savepoint ${ponto}`)
+        return codigo
+      }
+      assert.equal(await tentar(`update empresa_config set logo_horizontal_caminho = 'empresa/logo-${u}', logo_horizontal_tipo_mime = 'image/png'`), undefined)
+      assert.equal(await tentar(`update empresa_config set logo_horizontal_caminho = '../x', logo_horizontal_tipo_mime = 'image/png'`), CHECK)
+      assert.equal(await tentar(`update empresa_config set icone_caminho = 'empresa/icone-${u}', icone_tipo_mime = null`), CHECK)
+      assert.equal(await tentar(`update empresa_config set icone_caminho = 'empresa/logo-${u}', icone_tipo_mime = 'image/png'`), CHECK)
+      await migrador.query(`insert into empresas (nome_fantasia, razao_social) values ('P', 'P')`)
+      await migrador.query(`insert into processos (cliente_id, modal) select id, 'maritimo' from empresas where nome_fantasia = 'P'`)
+      const p = (await migrador.query('select id from processos order by criado_em desc limit 1')).rows[0].id
+      const insere = (caminho: string | null) =>
+        tentar(`insert into anexos (processo_id, nome_arquivo, tamanho_bytes, storage_path) values ($1, 'a.pdf', 1, $2)`, [p, caminho])
+      assert.equal(await insere(null), undefined)
+      assert.equal(await insere(`${u}/${u}`), undefined)
+      assert.equal(await insere('../../etc/passwd'), CHECK)
+      assert.equal(await insere(`${u}/../${u}`), CHECK)
+      assert.equal(await insere(`/${u}/${u}`), CHECK)
+    } finally {
+      await migrador.query('rollback')
+    }
+  })
+
   it('empresa_config nasce com a linha única e o catálogo tem ordem', async () => {
     assert.equal((await migrador.query('select count(*)::int as n from empresa_config')).rows[0].n, 1)
     const o = await migrador.query('select nome from tributos_catalogo order by ordem')
@@ -155,7 +188,7 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
   })
 
   it('desfaz e refaz as migrações (down funciona)', async () => {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const r = executarDbmate('rollback', { teste: true, saida: 'capturar' })
       assert.equal(r.status, 0, r.saida.replace(/postgres:\/\/\S+/g, '[url]'))
     }

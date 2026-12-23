@@ -1,5 +1,9 @@
 // Ferramentas dos testes de autenticação: app real contra o banco de teste.
 import { createHmac, randomBytes } from 'node:crypto'
+import { mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { criarApp } from '../src/app.js'
 import { criarAuth } from '../src/auth/auth.js'
@@ -24,6 +28,8 @@ export function criarCenario() {
   executarDbmate('migrate', { teste: true, saida: 'capturar' })
   const db = criarBanco({ url: urlBanco({ papel: 'app', teste: true }), max: 4 })
   const emails: EmailParaEnviar[] = []
+  // Pasta própria no temporário do sistema: fora do repositório e apagada ao fechar o app.
+  const armazenamentoDir = mkdtempSync(join(tmpdir(), 'netuno-teste-'))
   const config = {
     BETTER_AUTH_SECRET: randomBytes(32).toString('base64url'),
     URL_PUBLICA: ORIGEM,
@@ -37,12 +43,15 @@ export function criarCenario() {
     auth,
     emails,
     tentativas,
+    armazenamentoDir,
     async app(): Promise<FastifyInstance> {
-      return criarApp({
+      const app = await criarApp({
         bancoOk: () => bancoResponde(db),
         logLevel: 'silent',
-        auth: { db, auth, urlPublica: ORIGEM, origensPermitidas: [], tentativas, enviarEmail: async (e) => void emails.push(e) },
+        auth: { db, auth, urlPublica: ORIGEM, origensPermitidas: [], tentativas, enviarEmail: async (e) => void emails.push(e), armazenamentoDir },
       })
+      app.addHook('onClose', () => rm(armazenamentoDir, { recursive: true, force: true }))
+      return app
     },
     async criarUsuario(papel: 'admin' | 'desenvolvedor' = 'admin') {
       const email = `teste-${randomBytes(6).toString('hex')}@exemplo.com.br`

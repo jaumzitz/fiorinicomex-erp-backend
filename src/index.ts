@@ -19,6 +19,7 @@ const app = await criarApp({
     auth,
     urlPublica: config.URL_PUBLICA,
     enviarEmail,
+    armazenamentoDir: config.ARMAZENAMENTO_DIR,
     origensPermitidas: config.ORIGENS_PERMITIDAS,
     trustProxy: config.TRUST_PROXY,
   },

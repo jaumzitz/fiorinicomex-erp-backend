@@ -99,7 +99,7 @@ editar as migrações existentes):
   conta, verificação, segundo fator), separadas para interno e portal.
 - `usuarios.auth_id` e `portal_usuarios.auth_id` ligam à conta de
   autenticação; a senha da role do portal vem do `.env`.
-- `anexos.storage_path` passa a ser caminho relativo no volume.
+- `anexos.storage_path` passa a ser caminho relativo no volume (feito na Etapa 4, com CHECK de formato).
 
 ## 4. Autenticação
 
@@ -119,10 +119,20 @@ versão**.
 
 ## 5. Arquivos (anexos, logo, ícone)
 
-- `/srv/netuno/anexos/{processo_id}/{anexo_id}`; nome original só no banco.
-- Upload em um passo (`multipart`) pela API: limite de 25 MB, allowlist de
-  tipos. Download pela API, depois de checar o acesso ao PI e, no portal,
-  `visivelNoPortal`.
+- Raiz configurada por `ARMAZENAMENTO_DIR` (em produção, caminho **absoluto** obrigatório:
+  `/srv/netuno/anexos`, o volume do compose); em desenvolvimento o padrão é `tmp/armazenamento`
+  (ignorada pelo git). Nunca dentro de uma pasta servida pelo Caddy: os arquivos só saem pela API.
+  Layout: `{processo_id}/{anexo_id}` (anexos), `empresa/{logo|icone}-{uuid}` (imagens) e `tmp/`
+  (uploads em andamento, no mesmo volume para o `rename` ser atômico; sobras com mais de 1 hora
+  são apagadas ao subir a API). Nome original só no banco, sanitizado. Permissões: pasta do volume
+  pertencente ao usuário que roda a API (`0700`).
+- Upload em um passo (`multipart`, em streaming) pela API: limite de 25 MB (2 MB nas imagens da
+  empresa), allowlist de tipos conferida pelo **conteúdo** (docs/07, seção 2.8). Download pela API,
+  depois de checar o acesso ao PI e, no portal, `visivelNoPortal`. Nada de `location` do Caddy
+  apontando para o volume.
+- Arquivo órfão (sem linha no banco) só nasce se o processo cair entre o `rename` e o commit;
+  o contrário (linha sem arquivo) a API evita. Uma rotina de conferência periódica fica para a etapa de
+  backup.
 - Cópias: o original no VPS, a criptografada na Magalu e a imagem do servidor
   no backup da Hostinger.
 - Espaço: estimativa de ~70 GB livres para anexos nos 100 GB. Se faltar, subir

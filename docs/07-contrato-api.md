@@ -241,9 +241,9 @@ pela API.
 
 | Método e rota | Corpo | Resposta |
 |---|---|---|
-| `POST /interno/processos/{id}/anexos` | `multipart/form-data` com o arquivo | `201` + `Anexo` |
-| `PATCH /interno/processos/{id}/anexos/{anexoId}` | `{ nomeArquivo?, visivelNoPortal? }` | `Anexo` **[AUD]** ao mudar visibilidade |
-| `DELETE /interno/processos/{id}/anexos/{anexoId}` | | `204` (apaga linha e arquivo) **[AUD]** |
+| `POST /interno/processos/{id}/anexos` | `multipart/form-data`, um único campo `arquivo` | `201` + **PI completo** (ver 2.8) |
+| `PATCH /interno/processos/{id}/anexos/{anexoId}` | `{ nomeArquivo?, visivelNoPortal? }` | PI completo **[AUD]** ao mudar visibilidade |
+| `DELETE /interno/processos/{id}/anexos/{anexoId}` | | `200` + PI completo (apaga linha e arquivo) **[AUD]** |
 | `GET /interno/processos/{id}/anexos/{anexoId}/download` | | os bytes |
 
 - Limite de 25 MB e allowlist de tipos, conferindo o conteúdo do arquivo.
@@ -392,8 +392,7 @@ onde ele difere da proposta acima, **vale o que está aqui**.
 - *Preferências*: `PATCH` **e** `PUT` (mesma função, parcial: `docs/07` dizia PUT, o
   front usa PATCH); `proximoNumeroPi` até o maior PI existente: `422
   abaixo_do_minimo`.
-- *Dados da empresa*: `GET` sempre devolve todas as strings; logo e ícone entram
-  na Etapa 4. Dados bancários mudam com auditoria de antes e depois.
+- *Dados da empresa*: `GET` sempre devolve todas as strings; logo e ícone: seção 2.8. Dados bancários mudam com auditoria de antes e depois.
 - *Segurança*: valida cada campo contra `LIMITES_CONFIGURACAO_SEGURANCA`;
   `atualizadoEm`/`atualizadoPor` só aparecem depois da primeira alteração por um
   usuário.
@@ -412,9 +411,67 @@ empresa (os dois papéis veem tudo); o isolamento por empresa é do portal.
 `configuracao_seguranca.atualizada`. Sem texto de comentário, contatos, e-mails,
 senhas nem tokens.
 
-**Pendente neste grupo:** anexos, link do PI e imagens da empresa (Etapa 4 e
-seguintes); `GET /interno/processos/{id}/auditoria`; limite de requisições nas
-rotas `/interno`.
+**Pendente neste grupo:** link do PI (etapas seguintes); `GET /interno/processos/{id}/auditoria`;
+limite de requisições nas rotas `/interno`. Anexos e imagens da empresa: seção 2.8.
+
+### 2.8 Anexos, logo e ícone (Etapa 4, 2026-12-24)
+
+Implementado e testado (`test/arquivos.test.ts`). Onde difere da proposta de 2.2 e 2.6,
+**vale o que está aqui**.
+
+**Rotas** (todas com sessão plena e, nas escritas, `Origin` conhecida; os dois papéis podem tudo,
+como no resto de `/interno`):
+
+| Método e rota | Resposta |
+|---|---|
+| `POST /interno/processos/{id}/anexos` | `201` + PI completo |
+| `GET /interno/processos/{id}/anexos/{anexoId}/download` | bytes |
+| `PATCH /interno/processos/{id}/anexos/{anexoId}` | `200` + PI completo |
+| `DELETE /interno/processos/{id}/anexos/{anexoId}` | `200` + PI completo |
+| `POST /interno/empresa-config/imagens/{logo\|icone}` | `200` + `EmpresaConfig` (substitui a anterior) |
+| `GET /interno/empresa-config/imagens/{logo\|icone}` | bytes da imagem; `404` se não houver |
+| `DELETE /interno/empresa-config/imagens/{logo\|icone}` | `200` + `EmpresaConfig` (idempotente) |
+
+- **Resposta é o PI completo** (e não `Anexo`/`204`), como em produtos e comentários (2.7):
+  o front troca o PI em memória. `Anexo` ganha `nomeArquivo`, `nomeOriginal`, `tipoMime`,
+  `tamanhoBytes`, `enviadoEm` (instante ISO) e `visivelNoPortal`; **não há `url`**: o download
+  é a rota acima. Novo anexo nasce com `visivelNoPortal = false`.
+- **Upload**: `multipart/form-data` com **uma** parte de arquivo no campo `arquivo`. Qualquer outro
+  campo, outro nome de campo ou segundo arquivo é `422` (`campo_nao_permitido`); sem arquivo,
+  `obrigatorio`; vazio, `arquivo_vazio`; corpo que não é multipart, `415 tipo_conteudo_invalido`.
+  O corpo é lido em streaming para um temporário em disco (nunca inteiro na memória).
+- **Limites**: anexo 25 MB; imagem 2 MB, até 4096 px (logo) e 1024 px (ícone). Acima: `422`
+  `acima_do_maximo`. Imagem com cabeçalho ilegível: `imagem_invalida`.
+- **Tipos** (decididos pelo conteúdo, nunca pelo `Content-Type` nem pela extensão): PDF, PNG, JPEG,
+  WebP, XLSX (sem macro), DOCX (sem macro), XLS (só com extensão `.xls`; o conteúdo não distingue de
+  `.doc`), CSV e XML (texto sem HTML/SVG/script; a extensão decide, porque o conteúdo não identifica
+  o formato). SVG, HTML, executáveis, ZIP genérico, `.doc`, `.txt`: `422 tipo_nao_permitido`. Logo e
+  ícone: só PNG, JPEG e WebP.
+- **Nomes**: o nome enviado é só metadado e passa por sanitização (último componente do caminho,
+  sem controle, sem inversão de direção, sem nome reservado do Windows, até 150 caracteres).
+  `nomeOriginal` guarda o nome enviado já sanitizado; `nomeArquivo` (editável) recebe a extensão
+  do tipo real quando a enviada não confere (`a.exe` com conteúdo PDF vira `a.exe.pdf`). O mesmo
+  vale no `PATCH`. Em disco o nome é sempre um UUID gerado pelo servidor.
+- **Download**: `Content-Type` do tipo detectado (guardado em `tipo_mime`), `Content-Length`,
+  `Content-Disposition` com `filename` ASCII e `filename*` UTF-8, `X-Content-Type-Options: nosniff`,
+  `Content-Security-Policy: default-src 'none'; sandbox`, `Cache-Control: no-store`. Só imagem
+  validada vai `inline`; o resto é `attachment`. Anexo de outro PI, inexistente ou cujo arquivo
+  sumiu do disco: `404`; id que não é UUID: `400`.
+- **Imagens**: `EmpresaConfig.logoHorizontalUrl`/`iconeUrl` são `/api/interno/empresa-config/imagens/{logo|icone}?v={uuid}`
+  (o `v` muda a cada upload; a imagem é servida com cache privado longo). A rota de leitura **exige
+  sessão** (não é pública); `PATCH /empresa-config` continua recusando as duas URLs.
+- **Consistência**: o upload só vira definitivo (rename atômico a partir de `tmp/`) dentro da
+  transação, depois do INSERT; se o INSERT, a auditoria ou o commit falham, o arquivo é apagado. A
+  exclusão apaga a linha, confirma e só então apaga o arquivo (falha ao apagar vira log de erro, sem
+  nome nem caminho).
+
+**Auditoria** (sem nome de arquivo nem conteúdo): `anexo.enviado` (processo, tipo, tamanho),
+`anexo.visibilidade_alterada` (antes e depois), `anexo.excluido`,
+`empresa_config.imagem_alterada` e `empresa_config.imagem_removida`.
+
+**Fora desta etapa**: download pelo portal e pelo link do PI (a regra `visivelNoPortal` já está
+no banco e nas views `portal.*`; as rotas entram com o portal), antivírus (docs/08, seção 5) e cota
+de disco por PI.
 
 ## 3. Rotas do portal (`/portal/*`)
 

@@ -88,8 +88,10 @@ export interface Banco {
     agencia: string | null
     conta: string | null
     pix: string | null
-    logoHorizontalUrl: string | null
-    iconeUrl: string | null
+    logoHorizontalCaminho: string | null
+    logoHorizontalTipoMime: string | null
+    iconeCaminho: string | null
+    iconeTipoMime: string | null
     atualizadoEm: Generated<Date>
   }
   preferenciasSistema: { id: Generated<string>; separadorNumeroPi: SeparadorNumeroPi }

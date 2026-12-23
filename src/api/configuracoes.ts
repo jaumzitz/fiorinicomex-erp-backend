@@ -30,7 +30,10 @@ const esquemaPreferencias = z.strictObject({
 
 const vazio = (v: string | null) => v ?? ''
 
-async function carregarEmpresaConfig(db: Kysely<Banco>): Promise<EmpresaConfig> {
+const urlImagem = (tipo: 'logo' | 'icone', caminho: string) =>
+  `/api/interno/empresa-config/imagens/${tipo}?v=${caminho.slice(-36)}`
+
+export async function carregarEmpresaConfig(db: Kysely<Banco>): Promise<EmpresaConfig> {
   const e = await db.selectFrom('empresaConfig').selectAll().executeTakeFirstOrThrow()
   return {
     nome: e.nome,
@@ -41,9 +44,9 @@ async function carregarEmpresaConfig(db: Kysely<Banco>): Promise<EmpresaConfig> 
     email: vazio(e.email),
     telefone: vazio(e.telefone),
     dadosBancarios: { banco: vazio(e.banco), agencia: vazio(e.agencia), conta: vazio(e.conta), pix: vazio(e.pix) },
-    // Logo e ícone entram com o upload (Etapa 4).
-    ...(e.logoHorizontalUrl ? { logoHorizontalUrl: e.logoHorizontalUrl } : {}),
-    ...(e.iconeUrl ? { iconeUrl: e.iconeUrl } : {}),
+    // A URL é uma rota da API (só com sessão); `v` muda a cada upload e invalida o cache.
+    ...(e.logoHorizontalCaminho ? { logoHorizontalUrl: urlImagem('logo', e.logoHorizontalCaminho) } : {}),
+    ...(e.iconeCaminho ? { iconeUrl: urlImagem('icone', e.iconeCaminho) } : {}),
   }
 }
 

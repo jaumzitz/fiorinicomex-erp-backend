@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 
 const booleano = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1')
@@ -32,6 +33,16 @@ const esquema = z.object({
   COOKIE_SEGURO: booleano.default(true),
   /** Pasta (ignorada pelo git) onde o e-mail é gravado enquanto não há SMTP. */
   EMAIL_DEV_DIR: z.string().min(1).default('tmp/emails'),
+  /**
+   * Raiz dos arquivos (anexos, logo e ícone): fora do repositório e de qualquer
+   * pasta servida. Em produção, caminho absoluto obrigatório (`/srv/netuno/anexos`);
+   * em desenvolvimento o padrão é `tmp/armazenamento`, ignorada pelo git.
+   */
+  ARMAZENAMENTO_DIR: z.string().min(1).default('tmp/armazenamento'),
+}).superRefine((c, ctx) => {
+  if (c.NODE_ENV === 'production' && !isAbsolute(c.ARMAZENAMENTO_DIR)) {
+    ctx.addIssue({ code: 'custom', path: ['ARMAZENAMENTO_DIR'], message: 'caminho absoluto obrigatório em produção' })
+  }
 })
 
 export type ConfigServidor = z.infer<typeof esquema>

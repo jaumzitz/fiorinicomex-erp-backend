@@ -164,8 +164,10 @@ erDiagram
         text agencia
         text conta
         text pix
-        text logo_horizontal_url
-        text icone_url
+        text logo_horizontal_caminho
+        text logo_horizontal_tipo_mime
+        text icone_caminho
+        text icone_tipo_mime
         timestamptz atualizado_em
     }
 
@@ -445,6 +447,25 @@ Migração `20261223000000_cadastros_etapa3.sql` (as anteriores não foram edita
   `processos.atualizado_em` explicitamente: o gatilho só dispara em UPDATE da
   própria linha.
 
+## Ajustes da Etapa 4 (migração 2026-12-24)
+
+Migração `20261224000000_anexos_identidade_etapa4.sql` (as anteriores não foram editadas;
+nada novo a conceder: o `netuno_app` já tem SELECT/INSERT/UPDATE/DELETE por default privileges):
+
+- **`empresa_config`**: `logo_horizontal_url` e `icone_url` viram `logo_horizontal_caminho` e
+  `icone_caminho` (o banco guarda o caminho do arquivo, nunca uma URL; docs/03 já dizia isso),
+  mais `logo_horizontal_tipo_mime` e `icone_tipo_mime`. CHECKs: caminho e tipo andam
+  juntos (os dois nulos ou os dois preenchidos) e o caminho só pode ter o formato
+  `empresa/{logo|icone}-{uuid}`. A URL que o front recebe (`/api/interno/empresa-config/imagens/{logo|icone}?v={uuid}`)
+  é montada pela API.
+- **`anexos.storage_path`**: CHECK `anexos_storage_path_check`: nulo (linha sem arquivo,
+  legado do mock) ou `{processo_id}/{anexo_id}`, dois UUIDs minúsculos. Relativo à raiz do
+  armazenamento (`ARMAZENAMENTO_DIR`). Barra `..`, caminho absoluto e nome do usuário no banco,
+  mesmo que um bug futuro tente gravá-los.
+- `anexos.id` é gerado pelo servidor antes do INSERT (o caminho em disco depende dele).
+  `nome_original` guarda o nome enviado **sanitizado**; `nome_arquivo` é o nome de exibição
+  (sanitizado, com a extensão coerente com o tipo detectado); `tipo_mime` sai do conteúdo.
+
 ## Mapeamento tipo TypeScript → tabela
 
 | Tipo em `domain.ts` | Tabela(s) |
@@ -487,7 +508,7 @@ infraestrutura de auth/segurança, sem contrapartida em `domain.ts`.
    definitivos.
 5. ~~Onde ficam os arquivos~~ → **[DECIDIDO 2026-12-21]** no disco do
    servidor: `anexos/{processo_id}/{anexo_id}`, com o nome original só no
-   banco. Ver [08-implantacao-vps.md](08-implantacao-vps.md), seção 5.
+   banco (implementado na Etapa 4). Ver [08-implantacao-vps.md](08-implantacao-vps.md), seção 5.
 6. **Geração do número do PI → implementado com o contador (Etapa 3); o usuário ainda pode trocar (2026-12-22).** Em
    2026-09-27 foi escolhida uma `sequence`, que pula números quando um
    cadastro falha. A migração implementa a tabela `pi_contador` (recomendada,

@@ -62,8 +62,8 @@ instalada e registre as diferenças em `docs/pendencias-front.md`.
 **Status (2026-12-23):** implementada e testada: processos (cotados, produtos,
 comentários), numerário, empresas e contatos, catálogo de tributos, usuários
 com convite, preferências, dados da empresa e configuração de segurança;
-`npm run seed:demo` e `npm run admin:resgate` (break-glass). Ficam para a
-Etapa 4 os anexos e as imagens da empresa. Decisões e diferenças em relação à
+`npm run seed:demo` e `npm run admin:resgate` (break-glass). Anexos e imagens
+da empresa ficaram para a Etapa 4 (feita). Decisões e diferenças em relação à
 proposta: `docs/07`, seção 2.7. Migração nova: `20261223000000`.
 
 Portar as rotas de `referencia/api-sqlite/src/api/` para PostgreSQL, seguindo
@@ -74,6 +74,11 @@ desenvolvimento).
 **Pronto quando:** toda mutação que o front faz tem rota testada.
 
 ## Etapa 4: anexos e identidade
+
+**Status (2026-12-24):** implementada e testada: upload (multipart em streaming), download,
+renomear, visibilidade e exclusão de anexos; logo e ícone da empresa. Decisões e rotas:
+`docs/07`, seção 2.8. Migração nova: `20261224000000`. Fora: download pelo portal/link do PI
+(entra com o portal), antivírus e cota de disco.
 
 Upload e download pela API (`docs/08`, seção 5), logo e ícone.
 

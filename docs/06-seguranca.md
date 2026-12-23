@@ -230,12 +230,19 @@ Headers enviados pelo Caddy:
 ## 6. Dados e arquivos
 
 **Anexos**
-- Caminho gerado no servidor (`anexo_id` uuid). O nome enviado pelo usuário é
-  sanitizado e guardado só no banco.
+- Caminho gerado no servidor (`processo_id` e `anexo_id`, UUIDs), em pasta fora do repositório e
+  de qualquer pasta servida (`ARMAZENAMENTO_DIR`); o caminho é conferido contra um formato fixo
+  antes de tocar o disco (sem `..`, sem caminho absoluto) e o banco tem CHECK do mesmo formato.
+  O nome enviado pelo usuário é sanitizado e guardado só no banco.
 - Upload com limite de 25 MB e allowlist de tipos (PDF, imagens, planilhas,
   XML), conferindo o conteúdo e não só a extensão.
 - Download só depois de checar o acesso ao PI (e `visivelNoPortal` no portal),
-  com `Content-Disposition: attachment` para tipos não-imagem.
+  com `Content-Disposition: attachment` para tipos não-imagem, `X-Content-Type-Options: nosniff`
+  e `Content-Security-Policy: default-src 'none'; sandbox` em toda resposta de arquivo.
+- Planilhas e documentos com macro (`vbaProject.bin`), SVG, HTML e executáveis são recusados; o tipo
+  vem dos primeiros bytes (e da lista de entradas do ZIP), nunca do `Content-Type` nem da extensão.
+- Upload em streaming para um temporário, com rename atômico só depois do INSERT; auditoria sem
+  nome de arquivo (implementado na Etapa 4, docs/07, seção 2.8). Sem antivírus no início (docs/08, 5).
 - Logo e ícone: PNG, JPG ou WebP. SVG rejeitado (pode carregar script).
 
 **Banco e segredos**
