@@ -13,17 +13,38 @@ import type { Kysely } from 'kysely'
 import { z } from 'zod'
 import type { Armazenamento } from '../armazenamento/disco.js'
 import { sanitizarNome } from '../armazenamento/nomes.js'
-import { TIPOS_ANEXO, ajustarExtensao, tipoPorMime } from '../armazenamento/tipos.js'
+import { ajustarExtensao, tipoPorMime } from '../armazenamento/tipos.js'
 import type { Banco } from '../banco/conexao.js'
+import type { Anexo } from '../dominio.js'
 import { enviarArquivo, LIMITE_ANEXO_BYTES, receberUpload } from './arquivos.js'
+import { lerRegrasAnexo } from './configuracao-anexos.js'
 import { atorDe, auditar, diferencas } from './auditoria.js'
 import { naoEncontrado } from './erros.js'
-import { carregarProcesso, exigirProcesso, tocarProcesso } from './processos.js'
+import { exigirProcesso, tocarProcesso } from './processos.js'
 import { parametroId, semCorpo, textoObrigatorio, validar } from './validacao.js'
 
 const esquemaPatch = z.strictObject({
   nomeArquivo: textoObrigatorio(200).optional(),
   visivelNoPortal: z.boolean().optional(),
+})
+
+/** Mesmo formato do `Anexo` dentro do PI (docs/07, seção 2.8): sem caminho em disco. */
+const paraAnexo = (a: {
+  id: string
+  nomeArquivo: string
+  nomeOriginal: string | null
+  tipoMime: string | null
+  tamanhoBytes: unknown
+  enviadoEm: Date
+  visivelNoPortal: boolean
+}): Anexo => ({
+  id: a.id,
+  nomeArquivo: a.nomeArquivo,
+  ...(a.nomeOriginal ? { nomeOriginal: a.nomeOriginal } : {}),
+  ...(a.tipoMime ? { tipoMime: a.tipoMime } : {}),
+  tamanhoBytes: Number(a.tamanhoBytes),
+  enviadoEm: a.enviadoEm.toISOString(),
+  visivelNoPortal: a.visivelNoPortal,
 })
 
 type Rota = { Params: { id: string; anexoId: string } }
@@ -50,14 +71,16 @@ export function rotasAnexos(app: FastifyInstance, db: Kysely<Banco>, armazenamen
       const existe = await db.selectFrom('processos').select('id').where('id', '=', processoId).executeTakeFirst()
       if (!existe) throw naoEncontrado()
 
-      const recebido = await receberUpload(req, armazenamento, { maximo: LIMITE_ANEXO_BYTES, permitidos: TIPOS_ANEXO })
+      // Tipos e tamanho vigentes (configuração da administração, lida a cada upload).
+      const regras = await lerRegrasAnexo(db)
+      const recebido = await receberUpload(req, armazenamento, { maximo: regras.maximoBytes, permitidos: regras.tipos })
       // O caminho em disco só tem UUIDs gerados aqui: nada que veio do cliente.
       const anexoId = randomUUID()
       const caminho = `${processoId}/${anexoId}`
       try {
-        const processo = await db.transaction().execute(async (trx) => {
+        const anexo = await db.transaction().execute(async (trx) => {
           await exigirProcesso(trx, processoId)
-          await trx
+          const criado = await trx
             .insertInto('anexos')
             .values({
               id: anexoId,
@@ -69,7 +92,8 @@ export function rotasAnexos(app: FastifyInstance, db: Kysely<Banco>, armazenamen
               visivelNoPortal: false,
               storagePath: caminho,
             })
-            .execute()
+            .returningAll()
+            .executeTakeFirstOrThrow()
           await tocarProcesso(trx, processoId)
           await auditar(trx, ator, {
             acao: 'anexo.enviado',
@@ -78,9 +102,9 @@ export function rotasAnexos(app: FastifyInstance, db: Kysely<Banco>, armazenamen
             depois: { processoId, tipoMime: recebido.tipo.mime, tamanhoBytes: recebido.tamanho },
           })
           await armazenamento.promover(recebido.temporario, caminho)
-          return carregarProcesso(trx, processoId)
+          return paraAnexo(criado)
         })
-        return await reply.code(201).send(processo)
+        return await reply.code(201).send(anexo)
       } catch (erro) {
         // Falhou antes do commit (ou no commit): nenhum arquivo fica para trás.
         await armazenamento.descartar(recebido.temporario).catch(() => undefined)
@@ -118,8 +142,9 @@ export function rotasAnexos(app: FastifyInstance, db: Kysely<Banco>, armazenamen
         { nomeArquivo: atual.nomeArquivo, visivelNoPortal: atual.visivelNoPortal },
         { nomeArquivo: nome, visivelNoPortal: dados.visivelNoPortal },
       )
+      let linha = atual
       if (mudou) {
-        await trx.updateTable('anexos').set(mudou.depois).where('id', '=', anexoId).execute()
+        linha = await trx.updateTable('anexos').set(mudou.depois).where('id', '=', anexoId).returningAll().executeTakeFirstOrThrow()
         await tocarProcesso(trx, processoId)
         if (mudou.depois.visivelNoPortal !== undefined) {
           await auditar(trx, ator, {
@@ -131,17 +156,17 @@ export function rotasAnexos(app: FastifyInstance, db: Kysely<Banco>, armazenamen
           })
         }
       }
-      return carregarProcesso(trx, processoId)
+      return paraAnexo(linha)
     })
   })
 
-  app.delete<Rota>('/processos/:id/anexos/:anexoId', async (req) => {
+  app.delete<Rota>('/processos/:id/anexos/:anexoId', async (req, reply) => {
     semCorpo(req.body)
     const processoId = parametroId(req.params.id)
     const anexoId = parametroId(req.params.anexoId)
     const ator = atorDe(req)
     const apagar: { caminho: string | null } = { caminho: null }
-    const processo = await db.transaction().execute(async (trx) => {
+    await db.transaction().execute(async (trx) => {
       await exigirProcesso(trx, processoId)
       const atual = await exigirAnexo(trx, processoId, anexoId)
       apagar.caminho = atual.storagePath
@@ -153,12 +178,11 @@ export function rotasAnexos(app: FastifyInstance, db: Kysely<Banco>, armazenamen
         entidadeId: anexoId,
         antes: { processoId, tipoMime: atual.tipoMime, tamanhoBytes: Number(atual.tamanhoBytes) },
       })
-      return carregarProcesso(trx, processoId)
     })
     // Depois do commit: se falhar aqui sobra um arquivo sem linha, nunca uma linha sem arquivo.
     if (apagar.caminho) {
       await armazenamento.remover(apagar.caminho).catch(() => req.log.error('falha ao apagar arquivo de anexo excluído'))
     }
-    return processo
+    return reply.code(204).send()
   })
 }

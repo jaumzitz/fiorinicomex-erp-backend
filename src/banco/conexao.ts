@@ -95,10 +95,9 @@ export interface Banco {
     atualizadoEm: Generated<Date>
   }
   preferenciasSistema: { id: Generated<string>; separadorNumeroPi: SeparadorNumeroPi }
-  piContador: { id: Generated<boolean>; ultimoNumero: number }
   processos: {
     id: Generated<string>
-    /** Atribuído pelo gatilho a partir de `pi_contador`; nunca informado pela API. */
+    /** Atribuído pelo gatilho a partir da sequence `pi_numero_seq`; nunca informado pela API. */
     numero: Generated<string>
     clienteId: string
     status: Generated<PiStatus>
@@ -191,6 +190,13 @@ export interface Banco {
     otpIntervaloEnvioSeg: number
     otpEnviosPorHora: number
     linkValidadeDiasPosEncerramento: number
+    atualizadoEm: Generated<Date>
+    atualizadoPor: string | null
+  }
+  configuracaoAnexos: {
+    id: Generated<boolean>
+    tiposPermitidos: string[]
+    tamanhoMaximoMb: number
     atualizadoEm: Generated<Date>
     atualizadoPor: string | null
   }

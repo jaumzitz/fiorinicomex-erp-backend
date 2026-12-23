@@ -1,5 +1,6 @@
 // Dados de demonstração: a carga só roda em desenvolvimento e reproduz o mock
 // do front. O teste grava dentro de uma transação e a desfaz no fim.
+import { lerProximoNumeroPi } from '../src/banco/numeracao-pi.js'
 import assert from 'node:assert/strict'
 import { after, describe, it } from 'node:test'
 import { sql } from 'kysely'
@@ -67,9 +68,8 @@ describe('carga dos dados de demonstração (banco de teste)', { skip: motivoPul
           assert.equal(b.criadoEm.slice(0, 10), p.criadoEm)
         }
 
-        // O contador segue do maior número do mock.
-        const { ultimoNumero } = await trx.selectFrom('piContador').select('ultimoNumero').executeTakeFirstOrThrow()
-        assert.equal(ultimoNumero, 1026)
+        // A sequence segue do maior número do mock.
+        assert.equal(await lerProximoNumeroPi(trx), 1027)
         const novo = await trx
           .insertInto('processos')
           .values({ clienteId: banco[0]!.clienteId, modal: 'aereo' })

@@ -46,19 +46,6 @@ export function rotasImagensEmpresa(app: FastifyInstance, db: Kysely<Banco>, arm
           : { id: l.id, caminho: l.iconeCaminho, mime: l.iconeTipoMime },
       )
 
-  app.get<{ Params: { tipo: string } }>('/empresa-config/imagens/:tipo', async (req, reply) => {
-    const tipo = tipoDaRota(req.params.tipo)
-    const atual = await lerAtual(db, tipo)
-    if (!atual.caminho) throw naoEncontrado()
-    // A URL carrega a versão (`?v=`), então o navegador pode guardar a imagem.
-    return enviarArquivo(reply, armazenamento, {
-      caminho: atual.caminho,
-      mime: atual.mime,
-      nome: IMAGENS[tipo].nome,
-      cachePrivado: true,
-    })
-  })
-
   app.post<{ Params: { tipo: string } }>('/empresa-config/imagens/:tipo', async (req, reply) => {
     const tipo = tipoDaRota(req.params.tipo)
     const ator = atorDe(req)
@@ -116,4 +103,40 @@ export function rotasImagensEmpresa(app: FastifyInstance, db: Kysely<Banco>, arm
     if (anterior) await armazenamento.remover(anterior).catch(() => req.log.error('falha ao apagar imagem removida'))
     return carregarEmpresaConfig(db)
   })
+}
+
+const REGEX_VERSAO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/**
+ * Leitura PÚBLICA (sem sessão) do logo e do ícone, para a tela de login:
+ * `GET /api/publico/identidade/{logo|icone}`. É a única exceção declarada ao "toda
+ * rota exige sessão" que serve arquivo. Só estes dois arquivos, nunca outro dado da
+ * empresa; `404` se a imagem não existir. Fica fora de `/interno` de propósito: o
+ * prefixo `/interno` continua significando "exige sessão", sem exceções.
+ * Cache: com `?v=` igual à versão atual, imutável por um ano (a URL muda a cada
+ * upload); sem `v` ou com `v` velho, o navegador revalida com o ETag.
+ */
+export function rotasIdentidadePublica(app: FastifyInstance, db: Kysely<Banco>, armazenamento: Armazenamento): void {
+  app.get<{ Params: { tipo: string }; Querystring: { v?: unknown } }>(
+    '/identidade/:tipo',
+    { config: { publica: true } },
+    async (req, reply) => {
+      const tipo = tipoDaRota(req.params.tipo)
+      const l = await db
+        .selectFrom('empresaConfig')
+        .select(['logoHorizontalCaminho', 'logoHorizontalTipoMime', 'iconeCaminho', 'iconeTipoMime'])
+        .executeTakeFirstOrThrow()
+      const caminho = tipo === 'logo' ? l.logoHorizontalCaminho : l.iconeCaminho
+      const mime = tipo === 'logo' ? l.logoHorizontalTipoMime : l.iconeTipoMime
+      if (!caminho) throw naoEncontrado()
+      const versao = caminho.slice(-36)
+      const etag = `"${versao}"`
+      const pedida = typeof req.query.v === 'string' && REGEX_VERSAO.test(req.query.v) ? req.query.v : undefined
+      const cache = pedida === versao ? 'public, max-age=31536000, immutable' : 'public, no-cache'
+      if (req.headers['if-none-match'] === etag) {
+        return reply.code(304).header('ETag', etag).header('Cache-Control', cache).send()
+      }
+      return enviarArquivo(reply, armazenamento, { caminho, mime, nome: IMAGENS[tipo].nome, cache, etag })
+    },
+  )
 }

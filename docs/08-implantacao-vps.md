@@ -88,6 +88,26 @@ As roles e os bancos são criados fora das migrações (`scripts/preparar-banco.
 desenvolvimento; no servidor, o equivalente em `deploy/`). `netuno_migrador` é dono
 dos bancos e do schema `public`; `netuno_app` e `netuno_portal_leitura` não têm DDL.
 
+**Número do PI em produção (valor inicial).** O número vem da sequence `pi_numero_seq`
+(saltos após falhas são aceitos; nunca repete). Ela nasce em 1; para **continuar uma numeração
+existente**, depois de migrar e antes do primeiro PI real, rode no servidor, uma vez:
+
+```
+npm run pi:definir-proximo -- 1050     # o PRÓXIMO PI será PI-1050
+```
+
+O script usa o `.env` e o usuário `netuno_app`, grava `pi.numeracao_definida` na auditoria e recusa
+valor menor ou igual ao maior PI já gravado. Também dá para fazer na tela de preferências
+(`PATCH /api/interno/preferencias` com `proximoNumeroPi`). Sem Node no servidor, o equivalente em SQL,
+como `netuno_app` (a função confere e trava; `setval` direto é negado):
+
+```sql
+select definir_proximo_numero_pi(1050);   -- devolve o próximo número de antes
+```
+
+Restaurar um backup não restaura a posição da sequence se ela for posterior ao dump; depois de
+restaurar, confira o próximo número (`GET /interno/preferencias`) e, se preciso, redefina.
+
 **Migrações:** SQL puro em `db/migrations/`, aplicado com **dbmate** antes de
 subir a nova versão da API, sempre depois de um backup. Acesso a dados com
 Kysely (SQL tipado e parametrizado).
@@ -126,8 +146,9 @@ versão**.
   (uploads em andamento, no mesmo volume para o `rename` ser atômico; sobras com mais de 1 hora
   são apagadas ao subir a API). Nome original só no banco, sanitizado. Permissões: pasta do volume
   pertencente ao usuário que roda a API (`0700`).
-- Upload em um passo (`multipart`, em streaming) pela API: limite de 25 MB (2 MB nas imagens da
-  empresa), allowlist de tipos conferida pelo **conteúdo** (docs/07, seção 2.8). Download pela API,
+- Upload em um passo (`multipart`, em streaming) pela API: limite de 25 MB como teto (a administração
+  pode baixá-lo; 2 MB nas imagens da empresa), tipos aceitos escolhidos pela administração dentro de um
+  catálogo fechado e sempre conferidos pelo **conteúdo** (docs/07, seções 2.8 e 2.9). Download pela API,
   depois de checar o acesso ao PI e, no portal, `visivelNoPortal`. Nada de `location` do Caddy
   apontando para o volume.
 - Arquivo órfão (sem linha no banco) só nasce se o processo cair entre o `rename` e o commit;

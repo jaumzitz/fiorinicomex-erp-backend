@@ -67,7 +67,7 @@ Gerenciada por `PreferenciasContext` (`usePreferencias()`), tela em
 | Campo | Tipo | Observação |
 |---|---|---|
 | `separadorNumeroPi` | `SeparadorNumeroPi` (`'hifen'` \| `'nenhum'`) | controla só a **exibição** do número do PI (`PI-123` vs `PI123`) — o valor armazenado em `ProcessoImportacao.numero` nunca muda, é sempre `PI-{sequência}` |
-| `proximoNumeroPi` | number | número que o próximo PI vai receber, para continuar uma numeração existente (ex.: ao instalar no computador do cliente). Nunca vale menos que o maior PI + 1. No banco não fica em `preferencias_sistema`: é `pi_contador.ultimo_numero + 1` |
+| `proximoNumeroPi` | number | número que o próximo PI vai receber, para continuar uma numeração existente (ex.: ao instalar no computador do cliente). Nunca vale menos que o maior PI + 1. No banco não fica em `preferencias_sistema`: é o próximo valor da sequence `pi_numero_seq` (saltos após falhas são aceitos) |
 
 Formatação e normalização ficam em `src/lib/numero-pi.ts`:
 - `formatarNumeroPi(numero, separador)` — transforma o valor canônico para

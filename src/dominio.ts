@@ -158,6 +158,31 @@ export const LIMITES_CONFIGURACAO_SEGURANCA = {
   linkValidadeDiasPosEncerramento: { min: 1, max: 365, padrao: 30 },
 } as const
 
+/** Entrada do catálogo fechado de tipos de anexo (`ChaveTipo`, em armazenamento/tipos.ts). */
+export interface TipoAnexoCatalogo {
+  chave: string
+  rotulo: string
+  extensoes: string[]
+  mime: string
+}
+
+/** Configuração de anexos (só admin): subconjunto do catálogo e tamanho até o teto. */
+export interface ConfiguracaoAnexos {
+  tiposPermitidos: string[]
+  tamanhoMaximoMb: number
+  tetoMb: number
+  catalogo: TipoAnexoCatalogo[]
+  atualizadoEm?: string
+  atualizadoPor?: string
+}
+
+/** O que o upload aceita agora (qualquer usuário com sessão). */
+export interface TiposAnexoAceitos {
+  tipos: TipoAnexoCatalogo[]
+  tamanhoMaximoMb: number
+  tamanhoMaximoBytes: number
+}
+
 export interface EmpresaConfig {
   nome: string
   razaoSocial: string

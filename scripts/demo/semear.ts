@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Kysely } from 'kysely'
 import type { Banco } from '../../src/banco/conexao.js'
+import { definirProximoNumeroPi } from '../../src/banco/numeracao-pi.js'
 import { nomeDoBanco } from '../../src/banco/url.js'
 import {
   empresaConfigPadrao,
@@ -46,8 +47,10 @@ export interface ResumoSeed {
 /**
  * Grava tudo numa transação: se algo falhar, nada fica. Só entra num banco sem
  * processos nem empresas. Os números dos PIs do mock (PI-1024...) são
- * preservados: o contador é posicionado antes de cada insert (o gatilho
- * atribui `PI-{contador+1}`) e termina no maior número.
+ * preservados: a sequence é posicionada antes de cada insert (o gatilho
+ * atribui `PI-{nextval}`), em ordem crescente, e termina no maior número + 1.
+ * `setval` não é transacional: se a carga falhar depois, a sequence fica à frente
+ * (só deixa um salto; o banco de desenvolvimento é descartável).
  */
 export async function semearDemo(db: Kysely<Banco>): Promise<ResumoSeed> {
   // Já dentro de uma transação (os testes a desfazem no fim): usa a mesma.
@@ -160,13 +163,13 @@ export async function semearDemo(db: Kysely<Banco>): Promise<ResumoSeed> {
       .set({ separadorNumeroPi: preferenciasSistemaPadrao.separadorNumeroPi })
       .execute()
 
-    let maior = 0
-    for (const p of processos) {
+    const numeroDe = (numero: string) => Number(/^PI-(\d+)$/.exec(numero)?.[1])
+    const emOrdem = [...processos].sort((a, b) => numeroDe(a.numero) - numeroDe(b.numero))
+    for (const p of emOrdem) {
       const n = Number(/^PI-(\d+)$/.exec(p.numero)?.[1])
       if (!Number.isInteger(n)) throw new ErroSeed('Número de PI fora do padrão PI-{n} nos dados.')
-      maior = Math.max(maior, n)
-      // O gatilho soma 1 ao contador e grava `PI-{contador}`.
-      await trx.updateTable('piContador').set({ ultimoNumero: n - 1 }).execute()
+      // A próxima chamada de `nextval` (no gatilho) devolve `n`.
+      await definirProximoNumeroPi(trx, n)
       const clienteId = idEmpresa.get(p.clienteId)
       if (!clienteId) throw new ErroSeed('Cliente do PI ausente nos dados.')
       const { id: processoId } = await trx
@@ -273,7 +276,6 @@ export async function semearDemo(db: Kysely<Banco>): Promise<ResumoSeed> {
           .execute()
       }
     }
-    await trx.updateTable('piContador').set({ ultimoNumero: maior }).execute()
 
     return { empresas: empresas.length, processos: processos.length, usuarios: novosUsuarios }
   })

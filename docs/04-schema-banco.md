@@ -92,15 +92,28 @@ nativa). `public` não tem mais acesso ao schema `public`.
   conhecido depois que a DI é registrada, por isso mora junto dos outros
   campos de Desembaraço (`numero_di`, `data_ci` etc.), não nas
   "Informações primárias".
-- **Número do PI: tabela `pi_contador` + trigger** (2026-12-22, **aguarda
-  confirmação do usuário**; antes era a sequence `pi_numero_seq`). Linha única
-  (`ultimo_numero`); o trigger `processos_atribui_numero` (BEFORE INSERT)
-  incrementa o contador e grava `'PI-' || n` em `processos.numero`, sempre
-  sobrescrevendo o que o cliente enviar. Tudo na transação do INSERT: sem
-  saltos quando o cadastro falha (a sequence pulava). `proximoNumeroPi` =
-  `ultimo_numero + 1`; para alterá-lo a API trava a linha, confere que o novo
-  valor passa do maior `PI-n` existente e grava `ultimo_numero = novo - 1`.
-  Custo: criações de PI se serializam (irrelevante para um operador).
+- **Número do PI: sequence `pi_numero_seq` + trigger** (decisão final do usuário,
+  2026-12-25, migração `20261225000000_numero_pi_sequence.sql`; substitui a tabela
+  `pi_contador`, que existiu nas Etapas 1 a 4). O trigger `processos_atribui_numero`
+  (BEFORE INSERT) grava `'PI-' || nextval('pi_numero_seq')` em `processos.numero`,
+  sempre sobrescrevendo o que o cliente enviar. **Saltos são aceitos de propósito**:
+  `nextval` não volta atrás, então um INSERT que falha ou uma transação desfeita
+  deixa um buraco (PI-7, PI-9). Números nunca se repetem, e criações simultâneas não
+  se serializam. A sequence nasce em 1 (`minvalue 1 maxvalue 999999999 no cycle`) e,
+  num banco que já tinha PIs, continua acima do maior número e do contador antigo.
+  **Valor inicial em produção:** definido pelo usuário com
+  `npm run pi:definir-proximo -- <n>` (ou, na API, `PATCH /interno/preferencias`
+  `{ proximoNumeroPi }`); ver docs/08, seção 3. Os dois chamam a função
+  `definir_proximo_numero_pi(n)`: `SECURITY DEFINER`, dona = `netuno_migrador`, com
+  `EXECUTE` só para `netuno_app`. Ela trava `processos` em `SHARE ROW EXCLUSIVE` (espera
+  inserts em andamento e segura os novos), lê o maior `PI-n`, recusa `n` <= maior
+  (`NP001`) ou fora de 1..999999999 (`NP002`) e faz o `setval(..., n, false)`. Menor
+  privilégio: `netuno_app` tem USAGE e SELECT na sequence (default privileges; o trigger
+  só precisa de `nextval`), **não** UPDATE; não consegue chamar `setval` direto.
+  `setval` não é transacional (um rollback depois dele não o desfaz); a API o chama por
+  último na transação. `proximoNumeroPi` (leitura) = `last_value + 1` se `is_called`,
+  senão `last_value`. O `down` recria `pi_contador` com o maior entre o último número
+  usado e o maior PI.
 - **Índices de unicidade sem diferenciar maiúsculas:** `usuarios` por
   `lower(email)` e `tributos_catalogo` por `lower(nome)` (o `domain.ts` exige).
   **CNPJ é único pelo valor normalizado** (migração da Etapa 3, abaixo).
@@ -237,11 +250,6 @@ erDiagram
     PREFERENCIAS_SISTEMA {
         uuid id PK
         enum separador_numero_pi
-    }
-
-    PI_CONTADOR {
-        boolean id PK
-        integer ultimo_numero
     }
 
     PROCESSOS {
@@ -438,11 +446,10 @@ Migração `20261223000000_cadastros_etapa3.sql` (as anteriores não foram edita
   brasileira para estrangeira com o outro documento ainda preenchido). O formato
   do CNPJ é validado na API.
 - **`empresa_config`** nasce com a linha única (`nome` e `razao_social` vazios): a API só faz UPDATE.
-- **Número do PI**: segue a tabela `pi_contador` com gatilho, como já estava
-  (a escolha foi mantida: sem saltos). O número é sempre `PI-{n}`, sem zeros à
-  esquerda (o mock do front tem `PI-0994`; no banco vira `PI-994`).
-- Mudar `proximoNumeroPi` trava a linha do contador, confere o maior `PI-n`
-  existente e grava `ultimo_numero = novo - 1`.
+- **Número do PI**: era a tabela `pi_contador` com gatilho nesta etapa; trocada por
+  sequence em 2026-12-25 (ver "Número do PI" no início, e a seção "Ajustes de 2026-12-25"
+  abaixo). O número é sempre `PI-{n}`, sem zeros à esquerda (o mock do front tem
+  `PI-0994`; no banco vira `PI-994`).
 - Alterações em itens do PI (produtos, comentários, numerário, cotações) atualizam
   `processos.atualizado_em` explicitamente: o gatilho só dispara em UPDATE da
   própria linha.
@@ -456,7 +463,7 @@ nada novo a conceder: o `netuno_app` já tem SELECT/INSERT/UPDATE/DELETE por def
   `icone_caminho` (o banco guarda o caminho do arquivo, nunca uma URL; docs/03 já dizia isso),
   mais `logo_horizontal_tipo_mime` e `icone_tipo_mime`. CHECKs: caminho e tipo andam
   juntos (os dois nulos ou os dois preenchidos) e o caminho só pode ter o formato
-  `empresa/{logo|icone}-{uuid}`. A URL que o front recebe (`/api/interno/empresa-config/imagens/{logo|icone}?v={uuid}`)
+  `empresa/{logo|icone}-{uuid}`. A URL que o front recebe (`/api/publico/identidade/{logo|icone}?v={uuid}`, rota pública desde 2026-12-25)
   é montada pela API.
 - **`anexos.storage_path`**: CHECK `anexos_storage_path_check`: nulo (linha sem arquivo,
   legado do mock) ou `{processo_id}/{anexo_id}`, dois UUIDs minúsculos. Relativo à raiz do
@@ -465,6 +472,21 @@ nada novo a conceder: o `netuno_app` já tem SELECT/INSERT/UPDATE/DELETE por def
 - `anexos.id` é gerado pelo servidor antes do INSERT (o caminho em disco depende dele).
   `nome_original` guarda o nome enviado **sanitizado**; `nome_arquivo` é o nome de exibição
   (sanitizado, com a extensão coerente com o tipo detectado); `tipo_mime` sai do conteúdo.
+
+## Ajustes de 2026-12-25 (migrações `20261225000000` e `20261225000100`)
+
+- **Número do PI por sequence** (`20261225000000_numero_pi_sequence.sql`): descrito em
+  "Número do PI". Remove `pi_contador`; cria `pi_numero_seq` e
+  `definir_proximo_numero_pi(bigint)`; troca a função do trigger.
+- **`configuracao_anexos`** (`20261225000100_configuracao_anexos.sql`): linha única com
+  `tipos_permitidos text[]` e `tamanho_maximo_mb integer` (1 a 25, teto rígido), mais
+  `atualizado_em` e `atualizado_por`. Padrão = todo o catálogo e 25 MB (a lista da Etapa 4).
+  O CHECK `configuracao_anexos_tipos_check` exige de 1 a 9 chaves e só do catálogo
+  fechado do código (`pdf, png, jpeg, webp, xlsx, docx, xls, csv, xml`): nem um bug da API
+  grava um tipo de fora. Tipo novo no catálogo = código + migração que amplie o CHECK. A
+  tabela guarda só quais tipos entram; **a detecção pelo conteúdo e o bloqueio de SVG, HTML,
+  executável e macro vivem no código e não são configuráveis**. O download de anexo já
+  existente não depende da configuração. Auditoria: `configuracao_anexos.atualizada`.
 
 ## Mapeamento tipo TypeScript → tabela
 
@@ -475,6 +497,7 @@ nada novo a conceder: o `netuno_app` já tem SELECT/INSERT/UPDATE/DELETE por def
 | `PreferenciasSistema` | `preferencias_sistema` (singleton) |
 | `Usuario` | `usuarios` (+ `papel`, `auth_id`) |
 | `ConfiguracaoSeguranca` | `configuracao_seguranca` (singleton) |
+| `ConfiguracaoAnexos` (só API) | `configuracao_anexos` (singleton) |
 | `ProcessoImportacao` | `processos` + `processo_fornecedores_cotados` |
 | `Produto` | `processo_produtos` |
 | `Numerario` | `numerarios` |
@@ -509,8 +532,5 @@ infraestrutura de auth/segurança, sem contrapartida em `domain.ts`.
 5. ~~Onde ficam os arquivos~~ → **[DECIDIDO 2026-12-21]** no disco do
    servidor: `anexos/{processo_id}/{anexo_id}`, com o nome original só no
    banco (implementado na Etapa 4). Ver [08-implantacao-vps.md](08-implantacao-vps.md), seção 5.
-6. **Geração do número do PI → implementado com o contador (Etapa 3); o usuário ainda pode trocar (2026-12-22).** Em
-   2026-09-27 foi escolhida uma `sequence`, que pula números quando um
-   cadastro falha. A migração implementa a tabela `pi_contador` (recomendada,
-   sem saltos; é o que `domain.ts` e a API local já assumem). Se o usuário
-   preferir a sequence, trocar na migração inicial.
+6. ~~Geração do número do PI~~ → **[DECIDIDO 2026-12-25]** sequence `pi_numero_seq`, com
+   saltos aceitos após falhas. Ver "Número do PI" no início deste documento.

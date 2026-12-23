@@ -29,6 +29,7 @@ const PERMISSAO_NEGADA = '42501'
 
 describe('migrações em banco vazio', { skip: motivo }, () => {
   let migrador: pg.Client
+  let ultimoUsado = 0
 
   before(async () => {
     const nome = nomeDoBanco({ teste: true })
@@ -54,13 +55,13 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
   it('cria tabelas, views do portal e dados iniciais', async () => {
     const t = await migrador.query(
       `select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_name in
-       ('empresas','processos','pi_contador','auditoria','numerarios','usuarios','link_otp')`,
+       ('empresas','processos','configuracao_anexos','auditoria','numerarios','usuarios','link_otp')`,
     )
     assert.equal(t.rows[0].n, 7)
     const v = await migrador.query(`select count(*)::int as n from information_schema.views where table_schema = 'portal'`)
     assert.equal(v.rows[0].n, 8)
-    const c = await migrador.query('select (select count(*) from tributos_catalogo)::int as t, (select count(*) from configuracao_seguranca)::int as s, (select count(*) from preferencias_sistema)::int as p, (select ultimo_numero from pi_contador) as u')
-    assert.deepEqual(c.rows[0], { t: 6, s: 1, p: 1, u: 0 })
+    const c = await migrador.query('select (select count(*) from tributos_catalogo)::int as t, (select count(*) from configuracao_seguranca)::int as s, (select count(*) from preferencias_sistema)::int as p, (select count(*) from configuracao_anexos)::int as a, (select count(*) from pg_class where relname = ' + "'pi_contador'" + ')::int as c')
+    assert.deepEqual(c.rows[0], { t: 6, s: 1, p: 1, a: 1, c: 0 })
   })
 
   it('tabelas do Better Auth: netuno_app usa, portal não enxerga', async () => {
@@ -132,23 +133,78 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
     assert.equal(o.rows[5].nome, 'ICMS')
   })
 
-  it('numera o PI pelo contador, sem saltos e ignorando o que o cliente mandar', async () => {
+  it('numera o PI por sequence: crescente, aceita salto após rollback e ignora o número enviado', async () => {
     const app = await conectar('app')
     try {
       const emp = (await app.query(`select id from empresas limit 1`)).rows[0].id
       const criar = async () =>
         (await app.query(`insert into processos (cliente_id, modal, numero) values ($1, 'maritimo', 'PI-999') returning numero`, [emp]))
           .rows[0].numero
-      assert.equal(await criar(), 'PI-1')
+      // (um teste anterior já gastou um número numa transação desfeita)
+      const primeiro = Number((await criar()).slice(3))
+      assert.ok(primeiro >= 1)
       await app.query('begin')
       await criar()
       await app.query('rollback')
-      assert.equal(await criar(), 'PI-2')
-      const bd = await app.query('select ultimo_numero from pi_contador')
-      assert.equal(bd.rows[0].ultimo_numero, 2)
+      // O número da transação desfeita se perdeu (salto aceito), mas nunca se repete.
+      assert.equal(await criar(), `PI-${primeiro + 2}`)
+      ultimoUsado = primeiro + 2
+      assert.equal((await app.query('select count(*)::int as n from pg_class where relname = $1', ['pi_contador'])).rows[0].n, 0)
     } finally {
       await app.end()
     }
+  })
+
+  it('netuno_app só muda a sequence pela função: confere o maior PI, não tem UPDATE direto', async () => {
+    const app = await conectar('app')
+    const portal = await conectar('portal')
+    try {
+      const NP001 = 'NP001'
+      const NP002 = 'NP002'
+      const proximo = async () =>
+        (await app.query('select case when is_called then last_value + 1 else last_value end::int as n from pi_numero_seq')).rows[0].n
+      assert.equal(await proximo(), ultimoUsado + 1)
+      assert.equal(await codigoDoErro(app.query(`select setval('pi_numero_seq', 500)`)), PERMISSAO_NEGADA)
+      assert.equal(await codigoDoErro(app.query(`select definir_proximo_numero_pi(${ultimoUsado})`)), NP001, 'igual ao maior PI')
+      assert.equal(await codigoDoErro(app.query(`select definir_proximo_numero_pi(1)`)), NP001)
+      assert.equal(await codigoDoErro(app.query(`select definir_proximo_numero_pi(0)`)), NP002)
+      assert.equal(await codigoDoErro(app.query(`select definir_proximo_numero_pi(1000000000)`)), NP002)
+      assert.equal(await proximo(), ultimoUsado + 1, 'recusas não mexem na sequence')
+      assert.equal((await app.query('select definir_proximo_numero_pi(1050)::int as antes')).rows[0].antes, ultimoUsado + 1)
+      assert.equal(await proximo(), 1050)
+      const emp = (await app.query(`select id from empresas limit 1`)).rows[0].id
+      const r = await app.query(`insert into processos (cliente_id, modal) values ($1, 'aereo') returning numero`, [emp])
+      assert.equal(r.rows[0].numero, 'PI-1050')
+      // Para baixo também vale, desde que acima do maior PI (aqui 1050).
+      assert.equal(await codigoDoErro(app.query(`select definir_proximo_numero_pi(1050)`)), NP001)
+      assert.equal(await codigoDoErro(app.query(`select definir_proximo_numero_pi(1051)`)), undefined)
+      // O portal nem enxerga o schema public: 42501 ou função inexistente (42883).
+      assert.ok([PERMISSAO_NEGADA, '42883'].includes(String(await codigoDoErro(portal.query(`select definir_proximo_numero_pi(2000)`)))))
+    } finally {
+      await app.end()
+      await portal.end()
+    }
+  })
+
+  it('desfazer as migrações de sequence e de anexos restaura o contador no valor certo', async () => {
+    for (let i = 0; i < 2; i++) {
+      const r = executarDbmate('rollback', { teste: true, saida: 'capturar' })
+      assert.equal(r.status, 0, r.saida.replace(/postgres:\/\/\S+/g, '[url]'))
+    }
+    assert.equal((await migrador.query('select count(*)::int as n from pg_class where relname in ($1, $2)', ['pi_numero_seq', 'configuracao_anexos'])).rows[0].n, 0)
+    assert.equal((await migrador.query('select ultimo_numero from pi_contador')).rows[0].ultimo_numero, 1050)
+    const app = await conectar('app')
+    try {
+      const emp = (await app.query(`select id from empresas limit 1`)).rows[0].id
+      const r = await app.query(`insert into processos (cliente_id, modal, numero) values ($1, 'aereo', 'PI-7') returning numero`, [emp])
+      assert.equal(r.rows[0].numero, 'PI-1051')
+    } finally {
+      await app.end()
+    }
+    // Refaz: a sequence continua acima do maior PI e do contador antigo.
+    const refeito = executarDbmate('migrate', { teste: true, saida: 'capturar' })
+    assert.equal(refeito.status, 0, refeito.saida.replace(/postgres:\/\/\S+/g, '[url]'))
+    assert.equal((await migrador.query('select (case when is_called then last_value + 1 else last_value end)::int as n from pi_numero_seq')).rows[0].n, 1052)
   })
 
   it('netuno_app: DML sim, DDL não, auditoria só INSERT e SELECT', async () => {
@@ -176,7 +232,8 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
   it('netuno_portal_leitura: só lê as views do portal', async () => {
     const portal = await conectar('portal')
     try {
-      assert.equal((await portal.query('select count(*)::int as n from portal.processos')).rows[0].n, 2)
+      const total = (await migrador.query('select count(*)::int as n from processos')).rows[0].n
+      assert.equal((await portal.query('select count(*)::int as n from portal.processos')).rows[0].n, total)
       assert.equal(await codigoDoErro(portal.query('select * from public.empresas')), PERMISSAO_NEGADA)
       assert.equal(await codigoDoErro(portal.query('select * from public.usuarios')), PERMISSAO_NEGADA)
       // transação somente leitura (55000) barra antes da checagem de privilégio
@@ -188,7 +245,7 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
   })
 
   it('desfaz e refaz as migrações (down funciona)', async () => {
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 7; i++) {
       const r = executarDbmate('rollback', { teste: true, saida: 'capturar' })
       assert.equal(r.status, 0, r.saida.replace(/postgres:\/\/\S+/g, '[url]'))
     }

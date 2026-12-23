@@ -453,13 +453,13 @@ describe('API interna (banco de teste)', { skip: motivoPular }, () => {
       assert.equal(pago.numerarioPagoEm, '2026-03-04')
     })
 
-    it('duas criações simultâneas recebem números diferentes e seguidos', async () => {
+    it('criações simultâneas recebem números diferentes e crescentes (sequence: saltos possíveis, repetição nunca)', async () => {
       const { proximoNumeroPi } = await ok('GET', '/preferencias')
       const criados = await Promise.all(Array.from({ length: 8 }, () => ok('POST', '/processos', { clienteId, modal: 'aereo' }, 201)))
-      assert.deepEqual(
-        criados.map((p) => Number(p.numero.slice(3))).sort((a, b) => a - b),
-        Array.from({ length: 8 }, (_, i) => proximoNumeroPi + i),
-      )
+      const numeros = criados.map((p) => Number(p.numero.slice(3))).sort((a, b) => a - b)
+      assert.equal(new Set(numeros).size, 8)
+      assert.ok(numeros[0]! >= proximoNumeroPi)
+      assert.deepEqual(numeros, Array.from({ length: 8 }, (_, i) => proximoNumeroPi + i), 'sem falhas no caminho, não há saltos')
     })
 
     it('lista do mais novo para o mais antigo', async () => {
@@ -741,7 +741,16 @@ describe('API interna (banco de teste)', { skip: motivoPular }, () => {
       const p0 = (await ok('GET', '/preferencias')).proximoNumeroPi as number
       assert.equal((await ok('PATCH', '/preferencias', { proximoNumeroPi: p0 })).proximoNumeroPi, p0, 'igual ao atual: sem efeito')
       await recusa('PATCH', '/preferencias', { proximoNumeroPi: 1 }, 422, 'validacao', 'proximoNumeroPi')
-      await recusa('PATCH', '/preferencias', { proximoNumeroPi: p0 - 1 }, 422, 'validacao', 'proximoNumeroPi')
+      const maior = Math.max(...(await ok<{ numero: string }[]>('GET', '/processos')).map((p) => Number(p.numero.slice(3))))
+      assert.ok(maior < p0)
+      // Menor ou igual ao maior PI existente: 422 e a sequence não se mexe.
+      await recusa('PATCH', '/preferencias', { proximoNumeroPi: maior }, 422, 'validacao', 'proximoNumeroPi')
+      await recusa('PATCH', '/preferencias', { proximoNumeroPi: Math.max(1, maior - 5) }, 422, 'validacao', 'proximoNumeroPi')
+      await recusa('PATCH', '/preferencias', { proximoNumeroPi: 1_000_000_000 }, 422, 'validacao', 'proximoNumeroPi')
+      assert.equal((await ok('GET', '/preferencias')).proximoNumeroPi, p0)
+      // Pode voltar a até maior + 1 (ex.: depois de saltos).
+      assert.equal((await ok('PATCH', '/preferencias', { proximoNumeroPi: maior + 1 })).proximoNumeroPi, maior + 1)
+      assert.equal((await ok('PATCH', '/preferencias', { proximoNumeroPi: p0 })).proximoNumeroPi, p0)
       await recusa('PATCH', '/preferencias', { proximoNumeroPi: 1.5 }, 422, 'validacao', 'proximoNumeroPi')
       await recusa('PATCH', '/preferencias', { separadorNumeroPi: 'barra' }, 422, 'validacao', 'separadorNumeroPi')
       await recusa('PATCH', '/preferencias', { outro: 1 }, 422, 'validacao', 'outro')

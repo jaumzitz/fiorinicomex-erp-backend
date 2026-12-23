@@ -18,6 +18,7 @@
     "db:nova": "node --env-file-if-exists=.env --import tsx scripts/db.ts new",
     "admin:criar": "node --env-file-if-exists=.env --import tsx scripts/criar-admin.ts",
     "admin:resgate": "node --env-file-if-exists=.env --import tsx scripts/resgate-admin.ts",
+    "pi:definir-proximo": "node --env-file-if-exists=.env --import tsx scripts/definir-proximo-pi.ts",
     "seed:demo": "node --env-file-if-exists=.env --import tsx scripts/seed-demo.ts"
   },
   "dependencies": {

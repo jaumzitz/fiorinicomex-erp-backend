@@ -23,7 +23,7 @@ só histórico.
 - Em `PATCH`, **`null` limpa o campo e ausente não mexe**. Nas respostas,
   opcional vazio vem ausente.
 - Toda mutação devolve a **entidade completa** atualizada; criação responde
-  `201`.
+  `201`. Exceção: anexos (`POST` 201 e `PATCH` 200 devolvem só o `Anexo`; `DELETE` 204 sem corpo).
 - `GET /interno/processos` devolve os PIs **completos**: o front mantém tudo
   em memória.
 - `GET /interno/eu` devolve `Usuario`; `papel` ausente significa `admin`.
@@ -32,7 +32,13 @@ só histórico.
 - Numerário: o front monta os tributos padrão e envia o corpo inteiro.
 - Tributos do catálogo são identificados por `id`.
 - `PATCH /interno/preferencias` (também `PUT`) aceita `proximoNumeroPi`; abaixo
-  do maior PI + 1, `422`.
+  do maior PI + 1, `422`. O número vem de uma sequence: pode haver saltos
+  (PI-7, PI-9) depois de uma falha; nunca repete.
+- Logo e ícone: `EmpresaConfig.logoHorizontalUrl`/`iconeUrl` apontam para
+  `/api/publico/identidade/{logo|icone}`, pública (sem sessão): a tela de login pode
+  usar `<img src="/api/publico/identidade/logo">` e cair no fallback no `404`.
+- Tipos de anexo aceitos: `GET /interno/anexos/tipos-aceitos` (qualquer usuário);
+  configuração só para admin em `/interno/configuracao-anexos` (docs/07, 2.9).
 
 ## Pendências do lado do front
 

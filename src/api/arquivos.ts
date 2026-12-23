@@ -7,8 +7,9 @@ import { cabecalhoDisposicao, sanitizarNome } from '../armazenamento/nomes.js'
 import { detectarTipo, tipoPorMime, type ChaveTipo, type TipoArquivo } from '../armazenamento/tipos.js'
 import { ErroApi, invalido, naoEncontrado } from './erros.js'
 
-/** Limite de anexo de PI (docs/06, seção 6). */
-export const LIMITE_ANEXO_BYTES = 25 * 1024 * 1024
+/** TETO rígido de anexo de PI (docs/06, seção 6); a administração só pode baixar o limite. */
+export const LIMITE_ANEXO_MB = 25
+export const LIMITE_ANEXO_BYTES = LIMITE_ANEXO_MB * 1024 * 1024
 /** Margem sobre o limite do arquivo para o envelope multipart (cabeçalhos das partes). */
 export const MARGEM_MULTIPART_BYTES = 64 * 1024
 
@@ -81,7 +82,7 @@ export async function receberUpload(
 export async function enviarArquivo(
   reply: FastifyReply,
   armazenamento: Armazenamento,
-  arquivo: { caminho: string; mime: string | null; nome: string; cachePrivado?: boolean },
+  arquivo: { caminho: string; mime: string | null; nome: string; cache?: string; etag?: string },
 ): Promise<FastifyReply> {
   const tipo = tipoPorMime(arquivo.mime)
   const aberto = await armazenamento.abrir(arquivo.caminho)
@@ -96,6 +97,8 @@ export async function enviarArquivo(
     .header('Content-Disposition', cabecalhoDisposicao(tipo?.imagem ? 'inline' : 'attachment', arquivo.nome))
     .header('X-Content-Type-Options', 'nosniff')
     .header('Content-Security-Policy', "default-src 'none'; sandbox")
-  if (arquivo.cachePrivado) reply.header('Cache-Control', 'private, max-age=31536000, immutable')
+  // Sem `cache`, vale o `no-store` global (anexos e demais arquivos nunca ficam em cache).
+  if (arquivo.cache) reply.header('Cache-Control', arquivo.cache)
+  if (arquivo.etag) reply.header('ETag', arquivo.etag)
   return reply.send(aberto.fluxo)
 }

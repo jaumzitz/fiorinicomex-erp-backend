@@ -204,6 +204,27 @@ banco (docs/08).
   `ativo`, `criado_em` e `link_token_version` nunca vêm do cliente.
 - IDs e número do PI são gerados pelo servidor.
 
+### 3.1 Superfície pública (exceções declaradas ao "negado por padrão")
+
+Toda rota exige sessão plena; rota pública é exceção marcada no código (`config.publica`) e
+listada aqui. Hoje são **apenas**:
+
+| Rota | O que serve | Por quê |
+|---|---|---|
+| `GET /api/saude` | `{ status, banco }` | verificação de saúde (monitoramento) |
+| `/api/auth/*` (login, TOTP, reset) | fluxo de autenticação | precisa funcionar sem sessão |
+| `GET /api/publico/identidade/{logo\|icone}` (decidido 2026-12-25) | só os bytes do logo e do ícone da empresa | a tela de login mostra a identidade visual antes do login |
+
+Regras da rota de identidade: só `logo` e `icone` (qualquer outro nome: 404); lê só os dois
+caminhos de `empresa_config`, nunca outro dado da empresa (nome, CNPJ e dados bancários
+continuam atrás de sessão); imagem já validada no upload (PNG, JPEG ou WebP, sem SVG);
+`nosniff` e `Content-Security-Policy: default-src 'none'; sandbox`; sem cookie; só `GET` (`POST` e
+`DELETE` de imagem continuam em `/api/interno`, com sessão e Origin). Cache: `public, max-age=31536000,
+immutable` quando `?v=` é a versão atual, senão `public, no-cache` com `ETag` (o front pode usar a
+URL sem `v` na tela de login). **Fica fora de `/api/interno`** de propósito: o prefixo `/interno` segue
+significando "exige sessão", sem exceção, e uma auditoria de rotas públicas olha um prefixo só
+(`/api/publico`). Rota desconhecida sob `/api/publico` responde 401 (negado por padrão).
+
 ## 4. Protocolos e comunicação
 
 - **TLS 1.2+** em tudo (Caddy, certificados automáticos) e HSTS.
@@ -234,8 +255,13 @@ Headers enviados pelo Caddy:
   de qualquer pasta servida (`ARMAZENAMENTO_DIR`); o caminho é conferido contra um formato fixo
   antes de tocar o disco (sem `..`, sem caminho absoluto) e o banco tem CHECK do mesmo formato.
   O nome enviado pelo usuário é sanitizado e guardado só no banco.
-- Upload com limite de 25 MB e allowlist de tipos (PDF, imagens, planilhas,
-  XML), conferindo o conteúdo e não só a extensão.
+- Upload com teto rígido de 25 MB e allowlist de tipos (PDF, imagens, planilhas, XML), conferindo
+  o conteúdo e não só a extensão. **A allowlist é configurável pelo admin** (decidido 2026-12-25,
+  docs/07, seção 2.9), sempre como subconjunto de um **catálogo fechado no código** (cada tipo com
+  detector por conteúdo, MIME e inline ou attachment); a configuração só liga e desliga tipos do
+  catálogo e baixa o limite de tamanho. Não cria tipo, não desliga a validação pelo conteúdo e não
+  libera SVG, HTML, executável, ZIP genérico nem documento com macro (não estão no catálogo; o banco
+  também tem CHECK com as chaves). Só `admin` lê e altera; a mudança é auditada e vale já no próximo upload.
 - Download só depois de checar o acesso ao PI (e `visivelNoPortal` no portal),
   com `Content-Disposition: attachment` para tipos não-imagem, `X-Content-Type-Options: nosniff`
   e `Content-Security-Policy: default-src 'none'; sandbox` em toda resposta de arquivo.

@@ -10,9 +10,7 @@ editado a partir deste repositório).
   `{ "status": "erro", "banco": "indisponivel" }` (503).
 - Para as próximas etapas, o Vite precisará de proxy de `/api` para
   `http://127.0.0.1:3000` (mesma origem, cookie `httpOnly`).
-- **Número do PI** (depende da escolha do usuário entre contador e sequence):
-  não muda o contrato; `proximoNumeroPi` segue em `PUT/PATCH
-  /interno/preferencias`.
+- **Número do PI**: decidido em 2026-12-25 (sequence; ver a seção do fim deste arquivo).
 - Inconsistência de verbo no contrato: `docs/07` diz `PUT /interno/preferencias`
   e `docs/09` diz `PATCH`. Definir na Etapa 3.
 
@@ -95,11 +93,13 @@ Rotas e regras em `docs/07`, seção 2.8. O que o front precisa fazer ou saber:
 1. **Upload**: `POST /api/interno/processos/{id}/anexos` com `FormData` e **um** campo
    `arquivo` (nenhum campo extra: `visivelNoPortal` não vai no upload; depois use o `PATCH`).
    Um arquivo por requisição; vários arquivos = várias chamadas em sequência (cada resposta é o
-   PI completo, a última tem todos). **Não defina `Content-Type`** (o navegador coloca o
+   `Anexo` daquele arquivo). **Não defina `Content-Type`** (o navegador coloca o
    `boundary`). Idem para `POST /api/interno/empresa-config/imagens/{logo|icone}`, campo `arquivo`.
-2. **A resposta é o PI completo**, não o `Anexo` nem `204` (como produtos e comentários): `POST`
-   `201`, `PATCH` e `DELETE` `200`. Se o front preferir `Anexo`/`204` como em `docs/07`, 2.2,
-   é uma troca de uma linha na API.
+2. **ATUALIZADO em 2026-12-25 (decisão do usuário): a resposta NÃO é o PI completo.** `POST` `201` com só
+   o `Anexo` criado; `PATCH` `200` com só o `Anexo` atualizado; `DELETE` `204` **sem corpo** (não chame
+   `.json()`). O front atualiza a lista local de anexos do PI a partir do `Anexo` devolvido (inserir ou
+   substituir por `id`) ou removido (tirar o `id` da URL), sem esperar o PI inteiro. `PI.atualizadoEm` muda no
+   servidor mas não vem na resposta; se a tela depende dele, releia o PI.
 3. **`Anexo.url` deixa de existir.** O link de abrir e o botão de baixar usam
    `/api/interno/processos/{processoId}/anexos/{anexoId}/download` (cookie de sessão, mesma
    origem). PDF, planilha e documentos baixam (`attachment`); só imagem abre inline. A miniatura
@@ -114,8 +114,30 @@ Rotas e regras em `docs/07`, seção 2.8. O que o front precisa fazer ou saber:
    extensão para a do tipo real (`foto.exe` com PDF dentro vira `foto.exe.pdf`). `nomeArquivo` volta
    no PI; mostre o que a API devolveu, não o nome local. `nomeOriginal` é o nome enviado sanitizado.
 6. **`EmpresaConfig.logoHorizontalUrl` / `iconeUrl`** passam a vir depois do upload, como
-   `/api/interno/empresa-config/imagens/logo?v=<uuid>`; usar direto em `<img src>`. Cada upload muda
-   o `v` (cache). `DELETE` devolve a `EmpresaConfig` sem a URL. **A rota exige sessão**: a tela de login
-   não consegue mostrar o logo da empresa. Se isso for necessário, é uma exceção pública a decidir.
+   `/api/publico/identidade/logo?v=<uuid>` (**mudou em 2026-12-25**; ver abaixo); usar direto em `<img src>`.
+   Cada upload muda o `v` (cache). `DELETE` devolve a `EmpresaConfig` sem a URL.
 7. O proxy do Vite precisa repassar `multipart/form-data` sem alterar o corpo (o padrão já faz).
    Limite de 25 MB no corpo; em produção o Caddy também precisa aceitar (padrão sem limite).
+
+## Mudanças de 2026-12-25 (sequence do PI, logo público, tipos de anexo)
+
+1. **Número do PI por sequence.** Pode haver saltos (PI-7 e depois PI-9) quando um cadastro falha; nunca
+   repete. Não presuma numeração contígua. `GET /interno/preferencias` devolve em `proximoNumeroPi` o número
+   que o próximo PI vai receber (se outro PI for criado antes, o número real será maior). O `PATCH` com
+   `proximoNumeroPi` menor ou igual ao maior PI existente dá `422` (`abaixo_do_minimo`; acima de 999.999.999
+   também `422`). Pode-se **baixar** o próximo até maior + 1 (útil depois de saltos). O contrato é o mesmo.
+2. **Logo e ícone públicos (tela de login).** Nova rota **sem sessão**: `GET /api/publico/identidade/logo`
+   (e `/icone`); `404` se a empresa não tiver imagem (mostre o fallback). Sem `?v=` ela sempre revalida
+   (`ETag`); com o `?v=` da `EmpresaConfig` o navegador guarda por um ano. As URLs de `EmpresaConfig` mudaram
+   de `/api/interno/empresa-config/imagens/{tipo}` para `/api/publico/identidade/{tipo}`: use o que a API
+   devolver, não monte a URL com o prefixo antigo (a rota antiga foi removida). O proxy do Vite já cobre `/api`.
+   `POST`/`DELETE` das imagens continuam em `/api/interno/empresa-config/imagens/{tipo}`, com sessão.
+3. **Anexos: respostas** (veja 2 da Etapa 4): `POST` `201` + `Anexo`; `PATCH` `200` + `Anexo`; `DELETE` `204`
+   sem corpo. O objeto `Anexo` é o mesmo que vem dentro de `ProcessoImportacao.anexos`.
+4. **Tipos de anexo configuráveis.** O `accept` fixo e a lista de tipos do upload devem vir de
+   `GET /api/interno/anexos/tipos-aceitos` → `{ tipos: [{ chave, rotulo, extensoes, mime }], tamanhoMaximoMb,
+   tamanhoMaximoBytes }` (qualquer usuário logado). Tela de administração (**só `admin`**; o desenvolvedor
+   recebe `403`): `GET /api/interno/configuracao-anexos` (traz `catalogo` com os 9 tipos possíveis, `tetoMb` 25
+   e a seleção atual), `PUT` com `{ tiposPermitidos: string[], tamanhoMaximoMb: 1..25 }` (os dois campos,
+   pelo menos um tipo) e `POST .../restaurar-padrao`. Tipo desabilitado no upload: `422 tipo_nao_permitido`;
+   acima do limite: `422 acima_do_maximo`. A mudança vale no próximo upload; anexos já enviados seguem baixáveis.

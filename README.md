@@ -22,6 +22,9 @@ npm run dev                     # API em http://127.0.0.1:3000/api/saude
 npm run typecheck && npm test && npm run build
 ```
 
+`npm run pi:definir-proximo -- 1050` define o número do próximo PI (continuar uma numeração existente;
+recusa valor menor ou igual ao maior PI; ver `docs/08`, seção 3).
+
 `npm run admin:resgate -- --totp --senha` devolve o acesso de uma conta que
 perdeu o TOTP ou a senha (só no servidor; ver `docs/06`, seção 2.7).
 

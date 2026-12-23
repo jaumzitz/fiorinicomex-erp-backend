@@ -5,10 +5,20 @@
 // porque o conteúdo não identifica o formato.
 import { open } from 'node:fs/promises'
 
-export type ChaveTipo = 'pdf' | 'png' | 'jpeg' | 'webp' | 'xlsx' | 'docx' | 'xls' | 'csv' | 'xml'
+/**
+ * CATÁLOGO FECHADO. A administração escolhe quais destes tipos os anexos aceitam
+ * (`configuracao_anexos`), mas nunca acrescenta um: tipo novo = código (um detector
+ * em `detectarTipo`, uma entrada em `TIPOS`) + migração do CHECK da tabela.
+ * SVG, HTML, executáveis, ZIP genérico e documentos com macro não estão aqui e,
+ * portanto, não há configuração que os libere.
+ */
+export const CHAVES_TIPO = ['pdf', 'png', 'jpeg', 'webp', 'xlsx', 'docx', 'xls', 'csv', 'xml'] as const
+export type ChaveTipo = (typeof CHAVES_TIPO)[number]
 
 export interface TipoArquivo {
   chave: ChaveTipo
+  /** Nome mostrado ao usuário na administração e no upload. */
+  rotulo: string
   mime: string
   /** Extensão canônica (sem ponto). */
   ext: string
@@ -19,31 +29,38 @@ export interface TipoArquivo {
 }
 
 const TIPOS: Record<ChaveTipo, TipoArquivo> = {
-  pdf: { chave: 'pdf', mime: 'application/pdf', ext: 'pdf', exts: ['pdf'], imagem: false },
-  png: { chave: 'png', mime: 'image/png', ext: 'png', exts: ['png'], imagem: true },
-  jpeg: { chave: 'jpeg', mime: 'image/jpeg', ext: 'jpg', exts: ['jpg', 'jpeg'], imagem: true },
-  webp: { chave: 'webp', mime: 'image/webp', ext: 'webp', exts: ['webp'], imagem: true },
+  pdf: { chave: 'pdf', rotulo: 'PDF', mime: 'application/pdf', ext: 'pdf', exts: ['pdf'], imagem: false },
+  png: { chave: 'png', rotulo: 'Imagem PNG', mime: 'image/png', ext: 'png', exts: ['png'], imagem: true },
+  jpeg: { chave: 'jpeg', rotulo: 'Imagem JPEG', mime: 'image/jpeg', ext: 'jpg', exts: ['jpg', 'jpeg'], imagem: true },
+  webp: { chave: 'webp', rotulo: 'Imagem WebP', mime: 'image/webp', ext: 'webp', exts: ['webp'], imagem: true },
   xlsx: {
-    chave: 'xlsx',
+    chave: 'xlsx', rotulo: 'Planilha Excel (.xlsx)',
     mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     ext: 'xlsx',
     exts: ['xlsx'],
     imagem: false,
   },
   docx: {
-    chave: 'docx',
+    chave: 'docx', rotulo: 'Documento Word (.docx)',
     mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     ext: 'docx',
     exts: ['docx'],
     imagem: false,
   },
-  xls: { chave: 'xls', mime: 'application/vnd.ms-excel', ext: 'xls', exts: ['xls'], imagem: false },
-  csv: { chave: 'csv', mime: 'text/csv', ext: 'csv', exts: ['csv'], imagem: false },
-  xml: { chave: 'xml', mime: 'application/xml', ext: 'xml', exts: ['xml'], imagem: false },
+  xls: { chave: 'xls', rotulo: 'Planilha Excel antiga (.xls)', mime: 'application/vnd.ms-excel', ext: 'xls', exts: ['xls'], imagem: false },
+  csv: { chave: 'csv', rotulo: 'Planilha CSV', mime: 'text/csv', ext: 'csv', exts: ['csv'], imagem: false },
+  xml: { chave: 'xml', rotulo: 'Arquivo XML', mime: 'application/xml', ext: 'xml', exts: ['xml'], imagem: false },
 }
 
-/** Tipos aceitos como anexo de PI. Logo e ícone usam só `TIPOS_IMAGEM`. */
-export const TIPOS_ANEXO: readonly ChaveTipo[] = Object.keys(TIPOS) as ChaveTipo[]
+/** Padrão de fábrica da configuração de anexos (todo o catálogo). Logo e ícone usam só `TIPOS_IMAGEM`. */
+export const TIPOS_ANEXO_PADRAO: readonly ChaveTipo[] = CHAVES_TIPO
+
+/** Entrada do catálogo (a chave vem do código ou foi validada contra `CHAVES_TIPO`). */
+export const tipoDaChave = (chave: ChaveTipo): TipoArquivo => TIPOS[chave]
+
+/** Chaves que pertencem ao catálogo, na ordem do catálogo (descarta o que não é dele). */
+export const apenasDoCatalogo = (chaves: readonly string[]): ChaveTipo[] =>
+  CHAVES_TIPO.filter((c) => chaves.includes(c))
 export const TIPOS_IMAGEM: readonly ChaveTipo[] = ['png', 'jpeg', 'webp']
 
 export const tipoPorMime = (mime: string | null | undefined): TipoArquivo | undefined =>

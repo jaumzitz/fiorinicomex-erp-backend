@@ -28,11 +28,10 @@ rodar `scripts/preparar-banco.ps1` e `npm run db:migrate` (ver README).
 - CNPJ não tem restrição de unicidade no banco (a API local recusava
   duplicado).
 - Comparar coluna a coluna com `referencia/front/domain.ts`.
-- **Número do PI:** hoje é uma `sequence`, que **pula números** quando um
-  cadastro falha. O usuário também precisa definir o próximo número
-  (`proximoNumeroPi`, nunca abaixo do maior já usado). A API local usava uma
-  tabela contadora na mesma transação, sem saltos. Propor a escolha ao
-  usuário.
+- **Número do PI:** [DECIDIDO 2026-12-25] sequence `pi_numero_seq` (saltos após
+  falhas são aceitos). `proximoNumeroPi` e o valor inicial em produção passam por
+  `definir_proximo_numero_pi` (nunca abaixo do maior já usado):
+  `npm run pi:definir-proximo -- <n>` ou `PATCH /interno/preferencias`.
 
 **Pronto quando:** banco criado do zero pelos scripts, `/api/saude` responde
 e há um teste que aplica as migrações num banco vazio.

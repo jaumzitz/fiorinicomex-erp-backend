@@ -42,7 +42,7 @@ mudança em `domain.ts` (via `especialista-banco`).
 - **Papel e empresa vêm da sessão e do banco, nunca do corpo ou da query.** O
   cliente do portal não envia `clienteId`; o servidor o resolve por
   `portal_usuarios` (`auth_id` → `empresa_id`).
-- **Servidor gera** `id` (uuid), `numero` do PI (`PI-{n}` por contador),
+- **Servidor gera** `id` (uuid), `numero` do PI (`PI-{n}` por sequence: pode haver saltos, nunca repete),
   `criadoEm`, `atualizadoEm`, `atualizadoPor`, `link_token_version`. Se vierem
   no corpo, são **ignorados** (o front para de usar `crypto.randomUUID()` e
   `proximoNumero()`; passa a usar o que a resposta devolve).
@@ -180,7 +180,7 @@ Boas-vindas só usam campos do resumo.
 |---|---|---|---|
 | `GET /interno/processos` | query: `status`, `clienteId`, `busca`, `limite` (padrão 100, máx. 200), `cursor` | `{ itens: ProcessoResumo[], proximoCursor?: string }` | `busca` aceita número com ou sem hífen (`PI-123`, `pi123`, `123`), mesma regra de `normalizarNumeroPi()`. Ordenação fixa: `criadoEm` desc, `id`. |
 | `GET /interno/processos/{id}` | | `ProcessoImportacao` | `404` se não existe. |
-| `POST /interno/processos` | `{ clienteId, modal }` | `201` + `ProcessoImportacao` | O servidor gera `id`, `numero` (`PI-{n}` por contador), `status: "aberto"`, datas. `clienteId` precisa ser empresa **ativa** com relacionamento `cliente`, senão `422`. **[AUD]** |
+| `POST /interno/processos` | `{ clienteId, modal }` | `201` + `ProcessoImportacao` | O servidor gera `id`, `numero` (`PI-{n}` por sequence), `status: "aberto"`, datas. `clienteId` precisa ser empresa **ativa** com relacionamento `cliente`, senão `422`. **[AUD]** |
 | `PATCH /interno/processos/{id}` | Parcial, campos abaixo | `ProcessoImportacao` | Ver lista aceita. `atualizadoEm` opcional (versão esperada). **[AUD]** quando mexe em datas de numerário e `numeroDi`. |
 | `POST /interno/processos/{id}/status` | `{ status }` | `ProcessoImportacao` | Transição de estágio. **[DECISÃO]** fica fora do `PATCH` por ser o evento mais auditado e o ponto onde regras de "campo obrigatório por status" vão morar. Hoje aceita qualquer `PiStatus` (como o front). **[AUD]** |
 
@@ -241,12 +241,12 @@ pela API.
 
 | Método e rota | Corpo | Resposta |
 |---|---|---|
-| `POST /interno/processos/{id}/anexos` | `multipart/form-data`, um único campo `arquivo` | `201` + **PI completo** (ver 2.8) |
-| `PATCH /interno/processos/{id}/anexos/{anexoId}` | `{ nomeArquivo?, visivelNoPortal? }` | PI completo **[AUD]** ao mudar visibilidade |
-| `DELETE /interno/processos/{id}/anexos/{anexoId}` | | `200` + PI completo (apaga linha e arquivo) **[AUD]** |
+| `POST /interno/processos/{id}/anexos` | `multipart/form-data`, um único campo `arquivo` | `201` + `Anexo` criado (ver 2.8) |
+| `PATCH /interno/processos/{id}/anexos/{anexoId}` | `{ nomeArquivo?, visivelNoPortal? }` | `200` + `Anexo` atualizado **[AUD]** ao mudar visibilidade |
+| `DELETE /interno/processos/{id}/anexos/{anexoId}` | | `204` sem corpo (apaga linha e arquivo) **[AUD]** |
 | `GET /interno/processos/{id}/anexos/{anexoId}/download` | | os bytes |
 
-- Limite de 25 MB e allowlist de tipos, conferindo o conteúdo do arquivo.
+- Teto de 25 MB e allowlist de tipos (configuráveis pelo admin, 2.9), conferindo o conteúdo do arquivo.
   Excedido ou tipo recusado: `422`.
 - Download com `Content-Disposition: attachment` para tipos que não sejam
   imagem.
@@ -308,8 +308,8 @@ se o desenvolvedor deve poder tudo, basta remover a restrição no handler.
 | Método e rota | Corpo | Resposta | Notas |
 |---|---|---|---|
 | `GET /interno/preferencias` | | `PreferenciasSistema` | |
-| `PUT /interno/preferencias` | `{ separadorNumeroPi?, proximoNumeroPi? }` | `PreferenciasSistema` | `separadorNumeroPi` só afeta exibição; o `numero` guardado é sempre `PI-{n}`. `proximoNumeroPi` menor que o maior PI + 1: `422`. |
-| `GET /interno/empresa-config` | | `EmpresaConfig` | `logoHorizontalUrl` e `iconeUrl` são rotas da API que servem a imagem. |
+| `PUT /interno/preferencias` | `{ separadorNumeroPi?, proximoNumeroPi? }` | `PreferenciasSistema` | `separadorNumeroPi` só afeta exibição; o `numero` guardado é sempre `PI-{n}`. `proximoNumeroPi` menor ou igual ao maior PI: `422`. Define o próximo valor da sequence (a função `definir_proximo_numero_pi` confere e trava; docs/04). |
+| `GET /interno/empresa-config` | | `EmpresaConfig` | `logoHorizontalUrl` e `iconeUrl` são rotas **públicas** da API que servem a imagem (`/api/publico/identidade/...`, seção 2.8). |
 | `PATCH /interno/empresa-config` | parcial: `nome`, `razaoSocial`, `cnpj`, `responsavel`, `endereco`, `email`, `telefone`, `dadosBancarios: { banco, agencia, conta, pix }` | `EmpresaConfig` | **[AUD]**: dados bancários são o dado mais sensível exposto ao portal; grava valor anterior e novo. `logoHorizontalUrl`/`iconeUrl` não entram aqui. |
 | `POST /interno/empresa-config/imagens/{logo\|icone}` | `multipart/form-data` com a imagem | `EmpresaConfig` | Só PNG, JPG ou WebP (SVG rejeitado, docs/06). |
 | `DELETE /interno/empresa-config/imagens/{logo\|icone}` | | `EmpresaConfig` | |
@@ -317,8 +317,8 @@ se o desenvolvedor deve poder tudo, basta remover a restrição no handler.
 | `PATCH /interno/configuracao-seguranca` | parcial dos 6 campos numéricos | `ConfiguracaoSeguranca` | O servidor valida cada valor contra `LIMITES_CONFIGURACAO_SEGURANCA` (fixos no código). Fora do limite: `422` com `campos`. `atualizadoEm`/`atualizadoPor` saem do servidor. **[AUD]** valor anterior e novo. |
 | `POST /interno/configuracao-seguranca/restaurar-padrao` | | `ConfiguracaoSeguranca` | **[AUD]** |
 
-`logoHorizontalUrl`/`iconeUrl` são caminhos de rotas da API que servem a
-imagem.
+`logoHorizontalUrl`/`iconeUrl` são caminhos de rotas públicas da API que servem a
+imagem (seção 2.8). Configuração de anexos: seção 2.9.
 
 ### 2.7 Estado da implementação das rotas `/interno` (Etapa 3, 2026-12-23)
 
@@ -329,8 +329,8 @@ onde ele difere da proposta acima, **vale o que está aqui**.
 **Formato das respostas**
 - Mutação de **processo** (status, `PATCH`, produtos, comentários, numerário, em
   todas as rotas) devolve o **PI completo** (`ProcessoImportacao`), `200`; `201`
-  ao criar PI, produto, comentário e o numerário novo (`PUT`). Não há `204`:
-  `DELETE` de produto e de numerário devolve o PI; `DELETE` de comentário
+  ao criar PI, produto, comentário e o numerário novo (`PUT`). Não há `204`
+  nessas rotas (a exceção são os anexos, 2.8): `DELETE` de produto e de numerário devolve o PI; `DELETE` de comentário
   inativa (`ativo = false`) e o comentário continua na resposta.
 - Mutação de empresa ou contato devolve a `Empresa` completa (contatos ativos e
   inativos). Tributo e usuário devolvem a própria entidade.
@@ -362,8 +362,8 @@ onde ele difere da proposta acima, **vale o que está aqui**.
 
 **Regras por recurso**
 - *Processos*: `POST` só aceita `{ clienteId, modal }` (cliente ativo com papel
-  `cliente`). O número vem do gatilho de `pi_contador`, na transação do insert
-  (sem saltos). `PATCH` com a lista de 2.2; exportador e fornecedores precisam ser
+  `cliente`). O número vem do gatilho (`nextval` da sequence `pi_numero_seq`), no insert;
+  um insert que falha deixa um salto na numeração (aceito), nunca um número repetido. `PATCH` com a lista de 2.2; exportador e fornecedores precisam ser
   empresas ativas com o papel certo (conferido só no que muda); o fornecedor
   aceito precisa estar entre os cotados e tirar a cotação do aceito o desfaz;
   `fornecedoresCotadosIds` substitui o conjunto e **preserva a ordem enviada**.
@@ -390,8 +390,9 @@ onde ele difere da proposta acima, **vale o que está aqui**.
   rebaixar o último admin ativo). Inativar apaga as sessões. Convite por e-mail:
   `docs/06`, seção 2.7.
 - *Preferências*: `PATCH` **e** `PUT` (mesma função, parcial: `docs/07` dizia PUT, o
-  front usa PATCH); `proximoNumeroPi` até o maior PI existente: `422
-  abaixo_do_minimo`.
+  front usa PATCH); `proximoNumeroPi` menor ou igual ao maior PI existente: `422
+  abaixo_do_minimo` (checado no banco por `definir_proximo_numero_pi`, com lock; valor acima de 999.999.999: `422`).
+  O mesmo vale para `npm run pi:definir-proximo` (docs/08, seção 3).
 - *Dados da empresa*: `GET` sempre devolve todas as strings; logo e ícone: seção 2.8. Dados bancários mudam com auditoria de antes e depois.
 - *Segurança*: valida cada campo contra `LIMITES_CONFIGURACAO_SEGURANCA`;
   `atualizadoEm`/`atualizadoPor` só aparecem depois da primeira alteração por um
@@ -420,29 +421,33 @@ Implementado e testado (`test/arquivos.test.ts`). Onde difere da proposta de 2.2
 **vale o que está aqui**.
 
 **Rotas** (todas com sessão plena e, nas escritas, `Origin` conhecida; os dois papéis podem tudo,
-como no resto de `/interno`):
+como no resto de `/interno`, **exceto** a leitura de logo e ícone, que é pública e fica em `/api/publico`):
 
 | Método e rota | Resposta |
 |---|---|
-| `POST /interno/processos/{id}/anexos` | `201` + PI completo |
+| `POST /interno/processos/{id}/anexos` | `201` + `Anexo` criado (só ele) |
 | `GET /interno/processos/{id}/anexos/{anexoId}/download` | bytes |
-| `PATCH /interno/processos/{id}/anexos/{anexoId}` | `200` + PI completo |
-| `DELETE /interno/processos/{id}/anexos/{anexoId}` | `200` + PI completo |
+| `PATCH /interno/processos/{id}/anexos/{anexoId}` | `200` + `Anexo` atualizado (só ele) |
+| `DELETE /interno/processos/{id}/anexos/{anexoId}` | `204` sem corpo |
 | `POST /interno/empresa-config/imagens/{logo\|icone}` | `200` + `EmpresaConfig` (substitui a anterior) |
-| `GET /interno/empresa-config/imagens/{logo\|icone}` | bytes da imagem; `404` se não houver |
 | `DELETE /interno/empresa-config/imagens/{logo\|icone}` | `200` + `EmpresaConfig` (idempotente) |
+| **`GET /publico/identidade/{logo\|icone}`** (**pública**, sem sessão) | bytes da imagem; `404` se não houver |
+| `GET /interno/anexos/tipos-aceitos` | tipos e tamanho que o upload aceita agora (seção 2.9) |
 
-- **Resposta é o PI completo** (e não `Anexo`/`204`), como em produtos e comentários (2.7):
-  o front troca o PI em memória. `Anexo` ganha `nomeArquivo`, `nomeOriginal`, `tipoMime`,
-  `tamanhoBytes`, `enviadoEm` (instante ISO) e `visivelNoPortal`; **não há `url`**: o download
+- **Resposta é só o `Anexo`** (decisão do usuário, 2026-12-25; substitui o PI completo da Etapa 4):
+  `POST` `201` com o `Anexo` criado, `PATCH` `200` com o `Anexo` atualizado (sem mudança: o mesmo
+  `Anexo`), `DELETE` `204` sem corpo. O front atualiza a lista de anexos do PI com o que recebeu ou
+  removeu, sem esperar o PI. As escritas continuam na transação (a linha do PI é tocada, então
+  `atualizadoEm` do PI muda, e a auditoria vai junto). `Anexo` ganha `nomeArquivo`, `nomeOriginal`, `tipoMime`,
+  `tamanhoBytes`, `enviadoEm` (instante ISO) e `visivelNoPortal` (campos opcionais ausentes saem ausentes); **não há `url`**: o download
   é a rota acima. Novo anexo nasce com `visivelNoPortal = false`.
 - **Upload**: `multipart/form-data` com **uma** parte de arquivo no campo `arquivo`. Qualquer outro
   campo, outro nome de campo ou segundo arquivo é `422` (`campo_nao_permitido`); sem arquivo,
   `obrigatorio`; vazio, `arquivo_vazio`; corpo que não é multipart, `415 tipo_conteudo_invalido`.
   O corpo é lido em streaming para um temporário em disco (nunca inteiro na memória).
-- **Limites**: anexo 25 MB; imagem 2 MB, até 4096 px (logo) e 1024 px (ícone). Acima: `422`
+- **Limites**: anexo até 25 MB (teto; a administração pode baixar, seção 2.9); imagem 2 MB, até 4096 px (logo) e 1024 px (ícone). Acima: `422`
   `acima_do_maximo`. Imagem com cabeçalho ilegível: `imagem_invalida`.
-- **Tipos** (decididos pelo conteúdo, nunca pelo `Content-Type` nem pela extensão): PDF, PNG, JPEG,
+- **Tipos** (padrão de fábrica; a administração escolhe um subconjunto, seção 2.9; decididos pelo conteúdo, nunca pelo `Content-Type` nem pela extensão): PDF, PNG, JPEG,
   WebP, XLSX (sem macro), DOCX (sem macro), XLS (só com extensão `.xls`; o conteúdo não distingue de
   `.doc`), CSV e XML (texto sem HTML/SVG/script; a extensão decide, porque o conteúdo não identifica
   o formato). SVG, HTML, executáveis, ZIP genérico, `.doc`, `.txt`: `422 tipo_nao_permitido`. Logo e
@@ -457,9 +462,17 @@ como no resto de `/interno`):
   `Content-Security-Policy: default-src 'none'; sandbox`, `Cache-Control: no-store`. Só imagem
   validada vai `inline`; o resto é `attachment`. Anexo de outro PI, inexistente ou cujo arquivo
   sumiu do disco: `404`; id que não é UUID: `400`.
-- **Imagens**: `EmpresaConfig.logoHorizontalUrl`/`iconeUrl` são `/api/interno/empresa-config/imagens/{logo|icone}?v={uuid}`
-  (o `v` muda a cada upload; a imagem é servida com cache privado longo). A rota de leitura **exige
-  sessão** (não é pública); `PATCH /empresa-config` continua recusando as duas URLs.
+- **Imagens**: `EmpresaConfig.logoHorizontalUrl`/`iconeUrl` são `/api/publico/identidade/{logo|icone}?v={uuid}`
+  (o `v` muda a cada upload). **A leitura é pública** (decisão do usuário, 2026-12-25: a tela de login mostra
+  o logo): é a única rota que serve arquivo sem sessão, marcada `config.publica` e listada em docs/06,
+  seção 3.1. **Fica fora de `/interno`** (que continua significando "exige sessão") e serve só
+  esses dois arquivos, nunca outro dado da empresa. A rota `GET /interno/empresa-config/imagens/{tipo}` **deixou
+  de existir** (404 com sessão, 401 sem). Resposta: `200` com a imagem inline, `nosniff`,
+  `Content-Security-Policy: default-src 'none'; sandbox`, sem cookie; `404` se não houver imagem ou se o
+  tipo não for `logo`/`icone`. Cache: com `?v=` igual à versão atual, `public, max-age=31536000, immutable`; sem `v` ou
+  com `v` antigo, `public, no-cache` + `ETag` (`If-None-Match` igual: `304`). Assim a tela de login pode usar
+  `/api/publico/identidade/logo` sem saber o `v`. `POST`/`DELETE` continuam em `/interno` com sessão e Origin;
+  `PATCH /empresa-config` continua recusando as duas URLs.
 - **Consistência**: o upload só vira definitivo (rename atômico a partir de `tmp/`) dentro da
   transação, depois do INSERT; se o INSERT, a auditoria ou o commit falham, o arquivo é apagado. A
   exclusão apaga a linha, confirma e só então apaga o arquivo (falha ao apagar vira log de erro, sem
@@ -468,6 +481,34 @@ como no resto de `/interno`):
 **Auditoria** (sem nome de arquivo nem conteúdo): `anexo.enviado` (processo, tipo, tamanho),
 `anexo.visibilidade_alterada` (antes e depois), `anexo.excluido`,
 `empresa_config.imagem_alterada` e `empresa_config.imagem_removida`.
+
+### 2.9 Tipos de anexo configuráveis (2026-12-25)
+
+A lista de tipos aceitos em anexos de PI e o tamanho máximo são configurados pela administração, **dentro de um
+catálogo fechado no código** (`src/armazenamento/tipos.ts`: chave, extensão, MIME, detector por conteúdo, inline ou
+attachment). Tipo fora do catálogo é impossível (SVG, HTML, executável, ZIP genérico, `.doc`, macros); a validação
+pelo conteúdo nunca é desligada. Catálogo: `pdf`, `png`, `jpeg`, `webp`, `xlsx`, `docx`, `xls`, `csv`, `xml`.
+Padrão inicial: todos, 25 MB. Teto rígido de tamanho: 25 MB. Logo e ícone não dependem disso (só PNG, JPEG, WebP, 2 MB).
+
+| Método e rota | Papel | Corpo | Resposta |
+|---|---|---|---|
+| `GET /interno/configuracao-anexos` | **admin** | | `ConfiguracaoAnexos` |
+| `PUT /interno/configuracao-anexos` | **admin** | `{ tiposPermitidos: string[], tamanhoMaximoMb: number }` (os dois, `strict`) | `ConfiguracaoAnexos` |
+| `POST /interno/configuracao-anexos/restaurar-padrao` | **admin** | | `ConfiguracaoAnexos` |
+| `GET /interno/anexos/tipos-aceitos` | qualquer usuário com sessão | | `{ tipos: TipoAnexoCatalogo[], tamanhoMaximoMb, tamanhoMaximoBytes }` |
+
+- `ConfiguracaoAnexos`: `{ tiposPermitidos, tamanhoMaximoMb, tetoMb: 25, catalogo: TipoAnexoCatalogo[], atualizadoEm?, atualizadoPor? }`;
+  `TipoAnexoCatalogo`: `{ chave, rotulo, extensoes: string[], mime }`. `tiposPermitidos` volta na ordem do catálogo.
+  `atualizadoEm`/`atualizadoPor` só depois da primeira alteração por usuário.
+- Desenvolvedor: `403 proibido` nas três rotas de administração. Sem sessão: `401`. Escrita sem Origin conhecida: `403`.
+- Validação (`422 validacao`, motivos em `campos`): chave fora do catálogo (`tiposPermitidos`, `valor_invalido`), lista vazia
+  (`obrigatorio`), repetida (`valor_invalido`), `tamanhoMaximoMb` fora de 1..25 (`abaixo_do_minimo`/`acima_do_maximo`),
+  não inteiro ou campo a mais/ausente.
+- O upload lê a configuração do banco **a cada requisição**: a mudança vale no próximo envio. Tipo desabilitado: `422`
+  `tipo_nao_permitido`; acima do limite: `422 acima_do_maximo`. Anexos já guardados continuam baixáveis e renomeáveis
+  qualquer que seja a configuração.
+- Auditoria `configuracao_anexos.atualizada` (só chaves e tamanho; antes e depois; nada quando o valor não muda).
+- O front usa `GET /interno/anexos/tipos-aceitos` para o `accept` do `<input>` e a mensagem de limite.
 
 **Fora desta etapa**: download pelo portal e pelo link do PI (a regra `visivelNoPortal` já está
 no banco e nas views `portal.*`; as rotas entram com o portal), antivírus (docs/08, seção 5) e cota

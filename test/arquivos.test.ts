@@ -179,7 +179,7 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
   let piA: string
   let piB: string
 
-  async function json(c: Cliente, metodo: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, corpo?: unknown) {
+  async function json(c: Cliente, metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, corpo?: unknown) {
     const r = await c.requisitar(metodo, `${BASE}${url}`, corpo)
     return { status: r.statusCode, corpo: r.body ? (r.json() as any) : undefined } // eslint-disable-line @typescript-eslint/no-explicit-any
   }
@@ -205,12 +205,11 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
     return app.inject({ method: 'GET', url: `${url.startsWith('/api') ? '' : BASE}${url}`, headers, remoteAddress: c.ip })
   }
 
-  /** Sobe o arquivo no PI e devolve o anexo criado (o último da lista). */
+  /** Sobe o arquivo no PI e devolve o `Anexo` criado (a resposta é só o anexo, não o PI). */
   async function anexar(pi: string, nome: string, conteudo: Buffer, c = admin) {
     const r = await enviar(c, `/processos/${pi}/anexos`, arquivoUnico(nome, conteudo))
     assert.equal(r.status, 201, JSON.stringify(r.corpo))
-    const anexos = r.corpo.anexos as any[] // eslint-disable-line @typescript-eslint/no-explicit-any
-    return { pi: r.corpo, anexo: anexos[anexos.length - 1] }
+    return { anexo: r.corpo }
   }
 
   const recusaUpload = async (nome: string, conteudo: Buffer, status: number, motivo: string, pi = piA) => {
@@ -261,7 +260,10 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
       assert.equal((await json(c, 'PATCH', `/processos/${piA}/anexos/${u}`, {})).status, 401)
       assert.equal((await json(c, 'DELETE', `/processos/${piA}/anexos/${u}`)).status, 401)
       assert.equal((await enviar(c, '/empresa-config/imagens/logo', arquivoUnico('a.png', png()))).status, 401)
-      assert.equal((await baixar(c, '/empresa-config/imagens/logo')).statusCode, 401)
+      assert.equal((await json(c, 'PATCH', `/processos/${piA}/anexos/${u}`, { visivelNoPortal: true })).status, 401)
+      assert.equal((await json(c, 'GET', '/configuracao-anexos')).status, 401)
+      assert.equal((await json(c, 'PUT', '/configuracao-anexos', {})).status, 401)
+      assert.equal((await json(c, 'GET', '/anexos/tipos-aceitos')).status, 401)
       assert.equal((await json(c, 'DELETE', '/empresa-config/imagens/logo')).status, 401)
     })
 
@@ -302,7 +304,7 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
   describe('anexos: caminho feliz', () => {
     it('sobe, lista no PI, baixa os mesmos bytes e grava auditoria sem nome nem conteúdo', async () => {
       const antes = Date.now()
-      const { pi, anexo } = await anexar(piA, 'invoice.pdf', PDF)
+      const { anexo } = await anexar(piA, 'invoice.pdf', PDF)
       assert.equal(anexo.nomeArquivo, 'invoice.pdf')
       assert.equal(anexo.nomeOriginal, 'invoice.pdf')
       assert.equal(anexo.tipoMime, 'application/pdf')
@@ -310,7 +312,9 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
       assert.equal(anexo.visivelNoPortal, false)
       assert.ok(new Date(anexo.enviadoEm).getTime() >= antes - 5000, 'enviadoEm do servidor')
       assert.equal(anexo.url, undefined)
-      assert.ok(pi.anexos.some((a: { id: string }) => a.id === anexo.id))
+      assert.deepEqual(Object.keys(anexo).sort(), ['enviadoEm', 'id', 'nomeArquivo', 'nomeOriginal', 'tamanhoBytes', 'tipoMime', 'visivelNoPortal'])
+      const doPi = (await json(admin, 'GET', `/processos/${piA}`)).corpo
+      assert.ok(doPi.anexos.some((a: { id: string }) => a.id === anexo.id), 'o anexo aparece no PI')
 
       // No disco: só UUIDs do servidor, nunca o nome enviado.
       const linha = await cenario.db.selectFrom('anexos').selectAll().where('id', '=', anexo.id).executeTakeFirstOrThrow()
@@ -412,7 +416,7 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
     it('Content-Type mentiroso não vale: PDF declarado como imagem entra como PDF', async () => {
       const r = await enviar(admin, `/processos/${piA}/anexos`, [{ nome: 'arquivo', arquivo: 'a.png', tipo: 'image/png', conteudo: PDF }])
       assert.equal(r.status, 201)
-      const a = r.corpo.anexos[r.corpo.anexos.length - 1]
+      const a = r.corpo
       assert.equal(a.tipoMime, 'application/pdf')
       assert.equal(a.nomeArquivo, 'a.png.pdf')
     })
@@ -502,14 +506,20 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
     it('PATCH renomeia (sanitizado, extensão coerente) e muda a visibilidade com auditoria', async () => {
       const { anexo } = await anexar(piA, 'inicial.pdf', PDF)
       const base = `/processos/${piA}/anexos/${anexo.id}`
-      let pi = (await json(admin, 'PATCH', base, { nomeArquivo: '../../novo nome.pdf', visivelNoPortal: true })).corpo
-      let a = pi.anexos.find((x: { id: string }) => x.id === anexo.id)
+      const p1 = await json(admin, 'PATCH', base, { nomeArquivo: '../../novo nome.pdf', visivelNoPortal: true })
+      assert.equal(p1.status, 200)
+      let a = p1.corpo
+      assert.equal(a.id, anexo.id)
+      assert.equal(a.processoId, undefined, 'só o Anexo, sem o PI')
+      assert.equal(a.anexos, undefined)
       assert.equal(a.nomeArquivo, 'novo nome.pdf')
       assert.equal(a.visivelNoPortal, true)
       assert.equal(a.nomeOriginal, 'inicial.pdf', 'o original não muda')
-      pi = (await json(admin, 'PATCH', base, { nomeArquivo: 'virou.exe' })).corpo
-      a = pi.anexos.find((x: { id: string }) => x.id === anexo.id)
+      a = (await json(admin, 'PATCH', base, { nomeArquivo: 'virou.exe' })).corpo
       assert.equal(a.nomeArquivo, 'virou.exe.pdf')
+      assert.equal(a.visivelNoPortal, true, 'sem o campo, a visibilidade não muda')
+      // PATCH sem mudança: 200 com o mesmo Anexo.
+      assert.deepEqual((await json(admin, 'PATCH', base, {})).corpo, a)
       const auds = await auditoria('anexo.visibilidade_alterada', anexo.id)
       assert.equal(auds.length, 1)
       assert.deepEqual(auds[0]!.valorAnterior, { processoId: piA, visivelNoPortal: false })
@@ -538,12 +548,14 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
       assert.equal((await json(admin, 'PATCH', base, { visivelNoPortal: 'sim' })).status, 422)
     })
 
-    it('DELETE apaga a linha e o arquivo, audita e devolve o PI sem o anexo', async () => {
+    it('DELETE apaga a linha e o arquivo, audita e responde 204 sem corpo', async () => {
       const { anexo } = await anexar(piA, 'apagar.pdf', PDF)
       assert.ok(await new Armazenamento(raiz).existe(`${piA}/${anexo.id}`))
       const r = await json(admin, 'DELETE', `/processos/${piA}/anexos/${anexo.id}`)
-      assert.equal(r.status, 200)
-      assert.ok(!r.corpo.anexos.some((a: { id: string }) => a.id === anexo.id))
+      assert.equal(r.status, 204)
+      assert.equal(r.corpo, undefined)
+      const doPi = (await json(admin, 'GET', `/processos/${piA}`)).corpo
+      assert.ok(!doPi.anexos.some((a: { id: string }) => a.id === anexo.id))
       assert.equal(await new Armazenamento(raiz).existe(`${piA}/${anexo.id}`), false)
       assert.equal((await cenario.db.selectFrom('anexos').select('id').where('id', '=', anexo.id).execute()).length, 0)
       assert.equal((await baixar(admin, `/processos/${piA}/anexos/${anexo.id}/download`)).statusCode, 404)
@@ -622,7 +634,7 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
       const antigoLogo = antes.corpo.logoHorizontalUrl
       const r = await enviar(admin, `${base}/logo`, arquivoUnico('logo.png', png(300, 80, 500)))
       assert.equal(r.status, 200, JSON.stringify(r.corpo))
-      assert.match(r.corpo.logoHorizontalUrl, /^\/api\/interno\/empresa-config\/imagens\/logo\?v=[0-9a-f-]{36}$/)
+      assert.match(r.corpo.logoHorizontalUrl, /^\/api\/publico\/identidade\/logo\?v=[0-9a-f-]{36}$/)
       assert.notEqual(r.corpo.logoHorizontalUrl, antigoLogo)
       assert.equal(typeof r.corpo.nome, 'string', 'devolve a EmpresaConfig completa')
 
@@ -649,7 +661,7 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
       await enviar(admin, `${base}/logo`, arquivoUnico('l.png', png(10, 10)))
       const i = await enviar(admin, `${base}/icone`, arquivoUnico('i.webp', webp(64, 64)))
       assert.equal(i.status, 200)
-      assert.match(i.corpo.iconeUrl, /\/imagens\/icone\?v=/)
+      assert.match(i.corpo.iconeUrl, /\/identidade\/icone\?v=/)
       const cfg = (await json(admin, 'GET', '/empresa-config')).corpo
       assert.ok(cfg.logoHorizontalUrl && cfg.iconeUrl)
       assert.equal((await baixar(admin, cfg.iconeUrl)).headers['content-type'], 'image/webp')
@@ -659,7 +671,7 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
       assert.equal(d.corpo.iconeUrl, undefined)
       assert.ok(d.corpo.logoHorizontalUrl)
       assert.equal((await definitivos(raiz)).filter((p) => p.startsWith('empresa/icone-')).length, 0)
-      assert.equal((await baixar(admin, `${BASE}${base}/icone`)).statusCode, 404)
+      assert.equal((await baixar(new Cliente(app), '/api/publico/identidade/icone')).statusCode, 404)
       assert.equal((await json(admin, 'DELETE', `${base}/icone`)).status, 200, 'apagar de novo é inofensivo')
       assert.equal((await auditoria('empresa_config.imagem_removida')).length >= 1, true)
     })
@@ -708,7 +720,7 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
     it('tipo de imagem desconhecido na rota: 404; campo a mais: 422', async () => {
       assert.equal((await enviar(admin, `${base}/favicon`, arquivoUnico('i.png', png()))).status, 404)
       assert.equal((await enviar(admin, `${base}/..%2Fx`, arquivoUnico('i.png', png()))).status, 404)
-      assert.equal((await baixar(admin, `${BASE}${base}/favicon`)).statusCode, 404)
+      assert.equal((await baixar(new Cliente(app), '/api/publico/identidade/favicon')).statusCode, 404)
       const r = await enviar(admin, `${base}/logo`, [...arquivoUnico('i.png', png()), { nome: 'caminho', conteudo: '../x' }])
       assert.equal(r.status, 422)
     })
@@ -721,6 +733,180 @@ describe('anexos e imagens da empresa (banco de teste)', { skip: motivoPular }, 
     it('o arquivo da imagem some do disco ao apagar; o que sobra são só os do teste', async () => {
       await json(admin, 'DELETE', `${base}/logo`)
       assert.equal((await definitivos(raiz)).filter((p) => p.startsWith('empresa/')).length, 0)
+    })
+  })
+
+  describe('identidade pública (logo e ícone na tela de login)', () => {
+    const base = '/empresa-config/imagens'
+    const publico = (url: string, headers: Record<string, string> = {}) =>
+      app.inject({ method: 'GET', url, headers, remoteAddress: new Cliente(app).ip })
+
+    it('sem sessão: 404 sem imagem, 200 com imagem (só os bytes e cabeçalhos de arquivo)', async () => {
+      await json(admin, 'DELETE', `${base}/logo`)
+      const vazio = await publico('/api/publico/identidade/logo')
+      assert.equal(vazio.statusCode, 404)
+      assert.equal(vazio.json().codigo, 'nao_encontrado')
+
+      const sobe = await enviar(admin, `${base}/logo`, arquivoUnico('l.png', png(40, 20, 100)))
+      assert.equal(sobe.status, 200)
+      const url: string = sobe.corpo.logoHorizontalUrl
+      const r = await publico(url)
+      assert.equal(r.statusCode, 200)
+      assert.deepEqual(r.rawPayload, png(40, 20, 100))
+      assert.equal(r.headers['content-type'], 'image/png')
+      assert.equal(r.headers['x-content-type-options'], 'nosniff')
+      assert.match(String(r.headers['content-security-policy']), /default-src 'none'/)
+      assert.match(String(r.headers['content-disposition']), /^inline;/)
+      assert.equal(r.headers['cache-control'], 'public, max-age=31536000, immutable')
+      assert.equal(r.headers['set-cookie'], undefined)
+
+      // Sem `v` (ou com `v` velho): revalida com ETag e responde 304 quando nada mudou.
+      const semV = await publico('/api/publico/identidade/logo')
+      assert.equal(semV.statusCode, 200)
+      assert.equal(semV.headers['cache-control'], 'public, no-cache')
+      const etag = String(semV.headers.etag)
+      assert.equal((await publico('/api/publico/identidade/logo', { 'if-none-match': etag })).statusCode, 304)
+      const velho = await publico('/api/publico/identidade/logo?v=00000000-0000-4000-8000-000000000000')
+      assert.equal(velho.headers['cache-control'], 'public, no-cache')
+      assert.equal((await publico('/api/publico/identidade/logo?v=../../x')).statusCode, 200)
+    })
+
+    it('só logo e ícone: qualquer outro nome ou caminho é 404; nada além disso é público', async () => {
+      for (const u of ['/api/publico/identidade/favicon', '/api/publico/identidade/..%2Fanexos']) {
+        assert.equal((await publico(u)).statusCode, 404, u)
+      }
+      // Fora das duas rotas declaradas públicas, vale o negado por padrão (401 sem sessão).
+      for (const u of ['/api/publico/identidade', '/api/publico/empresa-config', '/api/publico/identidade/logo/x']) {
+        assert.equal((await publico(u)).statusCode, 401, u)
+      }
+      // A rota antiga, com sessão, deixou de existir; os dados da empresa continuam protegidos.
+      assert.equal((await publico('/api/interno/empresa-config/imagens/logo')).statusCode, 401)
+      assert.equal((await publico('/api/interno/empresa-config')).statusCode, 401)
+      assert.equal((await baixar(admin, `${base}/logo`)).statusCode, 404)
+    })
+
+    it('escrita continua autenticada e a rota pública não aceita mutação', async () => {
+      const c = new Cliente(app)
+      assert.equal((await enviar(c, `${base}/logo`, arquivoUnico('a.png', png()))).status, 401)
+      assert.equal((await json(c, 'DELETE', `${base}/logo`)).status, 401)
+      for (const metodo of ['POST', 'PUT', 'PATCH', 'DELETE'] as const) {
+        const r = await app.inject({ method: metodo, url: '/api/publico/identidade/logo', headers: { origin: ORIGEM }, payload: {}, remoteAddress: c.ip })
+        assert.ok([401, 404, 405].includes(r.statusCode), `${metodo}: ${r.statusCode}`)
+      }
+      await json(admin, 'DELETE', `${base}/logo`)
+    })
+  })
+
+  describe('configuração de tipos de anexo (administração)', () => {
+    const URL = '/configuracao-anexos'
+    const TODOS = ['pdf', 'png', 'jpeg', 'webp', 'xlsx', 'docx', 'xls', 'csv', 'xml']
+
+    after(async () => {
+      await json(admin, 'POST', `${URL}/restaurar-padrao`)
+    })
+
+    it('padrão: todo o catálogo e 25 MB; qualquer usuário vê os tipos aceitos', async () => {
+      await json(admin, 'POST', `${URL}/restaurar-padrao`)
+      const c = (await json(admin, 'GET', URL)).corpo
+      assert.deepEqual(c.tiposPermitidos, TODOS)
+      assert.equal(c.tamanhoMaximoMb, 25)
+      assert.equal(c.tetoMb, 25)
+      assert.deepEqual(c.catalogo.map((t: { chave: string }) => t.chave), TODOS)
+      assert.deepEqual(Object.keys(c.catalogo[0]).sort(), ['chave', 'extensoes', 'mime', 'rotulo'])
+      const aceitos = (await json(dev, 'GET', '/anexos/tipos-aceitos')).corpo
+      assert.deepEqual(aceitos.tipos.map((t: { chave: string }) => t.chave), TODOS)
+      assert.equal(aceitos.tamanhoMaximoBytes, 25 * MB)
+      assert.equal(aceitos.tamanhoMaximoMb, 25)
+    })
+
+    it('desenvolvedor: 403 em leitura, escrita e restaurar; nada muda', async () => {
+      assert.equal((await json(dev, 'GET', URL)).status, 403)
+      assert.equal((await json(dev, 'PUT', URL, { tiposPermitidos: ['pdf'], tamanhoMaximoMb: 5 })).status, 403)
+      assert.equal((await json(dev, 'POST', `${URL}/restaurar-padrao`)).status, 403)
+      assert.deepEqual((await json(admin, 'GET', URL)).corpo.tiposPermitidos, TODOS)
+    })
+
+    it('admin restringe: upload de tipo desabilitado é recusado na hora, o permitido segue, o download antigo também', async () => {
+      const { anexo: antigo } = await anexar(piA, 'antes.xml', XML)
+      const antesAud = (await auditoria('configuracao_anexos.atualizada')).length
+      const r = await json(admin, 'PUT', URL, { tiposPermitidos: ['xlsx', 'pdf'], tamanhoMaximoMb: 5 })
+      assert.equal(r.status, 200, JSON.stringify(r.corpo))
+      assert.deepEqual(r.corpo.tiposPermitidos, ['pdf', 'xlsx'], 'na ordem do catálogo')
+      assert.equal(r.corpo.tamanhoMaximoMb, 5)
+      assert.ok(r.corpo.atualizadoEm && r.corpo.atualizadoPor)
+
+      await recusaUpload('a.xml', XML, 422, 'tipo_nao_permitido')
+      await recusaUpload('a.png', png(), 422, 'tipo_nao_permitido')
+      await recusaUpload('a.csv', CSV, 422, 'tipo_nao_permitido')
+      await anexar(piA, 'ok.pdf', PDF)
+      await anexar(piA, 'ok.xlsx', XLSX)
+      assert.equal((await baixar(admin, `/processos/${piA}/anexos/${antigo.id}/download`)).statusCode, 200)
+      // O limite de tamanho também vale já na próxima requisição.
+      await recusaUpload('seis.pdf', Buffer.concat([PDF, Buffer.alloc(6 * MB, 0x20)]), 422, 'acima_do_maximo')
+      await anexar(piA, 'cinco.pdf', Buffer.concat([PDF, Buffer.alloc(5 * MB - PDF.length, 0x20)]))
+
+      const aceitos = (await json(dev, 'GET', '/anexos/tipos-aceitos')).corpo
+      assert.deepEqual(aceitos.tipos.map((t: { chave: string }) => t.chave), ['pdf', 'xlsx'])
+      assert.equal(aceitos.tamanhoMaximoBytes, 5 * MB)
+
+      const auds = await auditoria('configuracao_anexos.atualizada')
+      assert.equal(auds.length, antesAud + 1)
+      const ultima = auds[auds.length - 1]!
+      assert.deepEqual(ultima.valorNovo, { tiposPermitidos: ['pdf', 'xlsx'], tamanhoMaximoMb: 5 })
+      assert.deepEqual(ultima.valorAnterior, { tiposPermitidos: TODOS, tamanhoMaximoMb: 25 })
+      // Repetir o mesmo valor não audita de novo.
+      await json(admin, 'PUT', URL, { tiposPermitidos: ['pdf', 'xlsx'], tamanhoMaximoMb: 5 })
+      assert.equal((await auditoria('configuracao_anexos.atualizada')).length, antesAud + 1)
+
+      // Restaurar o padrão libera tudo de novo.
+      assert.equal((await json(admin, 'POST', `${URL}/restaurar-padrao`)).status, 200)
+      await anexar(piA, 'volta.xml', XML)
+    })
+
+    it('a configuração não desliga a validação pelo conteúdo nem libera o que está fora do catálogo', async () => {
+      await json(admin, 'PUT', URL, { tiposPermitidos: TODOS, tamanhoMaximoMb: 25 })
+      await recusaUpload('x.svg', SVG, 422, 'tipo_nao_permitido')
+      await recusaUpload('x.html', HTML, 422, 'tipo_nao_permitido')
+      await recusaUpload('x.pdf', EXE, 422, 'tipo_nao_permitido')
+      await recusaUpload('x.xlsx', XLSM, 422, 'tipo_nao_permitido')
+      await recusaUpload('x.zip', zip(['[Content_Types].xml']), 422, 'tipo_nao_permitido')
+    })
+
+    it('corpo inválido: 422 (tipo fora do catálogo, vazio, repetido, acima do teto, campo a mais)', async () => {
+      const recusa = async (corpo: unknown, campo: string) => {
+        const r = await json(admin, 'PUT', URL, corpo)
+        assert.equal(r.status, 422, JSON.stringify(corpo))
+        assert.equal(r.corpo.codigo, 'validacao')
+        assert.ok(r.corpo.campos.some((x: { campo: string }) => x.campo.startsWith(campo)), JSON.stringify(r.corpo))
+      }
+      await recusa({ tiposPermitidos: ['pdf', 'svg'], tamanhoMaximoMb: 5 }, 'tiposPermitidos')
+      await recusa({ tiposPermitidos: ['html'], tamanhoMaximoMb: 5 }, 'tiposPermitidos')
+      await recusa({ tiposPermitidos: ['exe', 'zip', 'doc', 'txt'], tamanhoMaximoMb: 5 }, 'tiposPermitidos')
+      await recusa({ tiposPermitidos: [], tamanhoMaximoMb: 5 }, 'tiposPermitidos')
+      await recusa({ tiposPermitidos: ['pdf', 'pdf'], tamanhoMaximoMb: 5 }, 'tiposPermitidos')
+      await recusa({ tiposPermitidos: 'pdf', tamanhoMaximoMb: 5 }, 'tiposPermitidos')
+      await recusa({ tiposPermitidos: ['pdf'], tamanhoMaximoMb: 26 }, 'tamanhoMaximoMb')
+      await recusa({ tiposPermitidos: ['pdf'], tamanhoMaximoMb: 0 }, 'tamanhoMaximoMb')
+      await recusa({ tiposPermitidos: ['pdf'], tamanhoMaximoMb: 1.5 }, 'tamanhoMaximoMb')
+      await recusa({ tiposPermitidos: ['pdf'] }, 'tamanhoMaximoMb')
+      await recusa({ tiposPermitidos: ['pdf'], tamanhoMaximoMb: 5, mimes: ['text/html'] }, 'mimes')
+      await recusa({ tiposPermitidos: ['pdf'], tamanhoMaximoMb: 5, atualizadoPor: 'x' }, 'atualizadoPor')
+      assert.deepEqual((await json(admin, 'GET', URL)).corpo.tiposPermitidos, TODOS, 'nada foi gravado')
+    })
+
+    it('escrita só com Origin conhecida; o banco recusa chave fora do catálogo', async () => {
+      const r = await app.inject({
+        method: 'PUT',
+        url: `${BASE}${URL}`,
+        headers: { cookie: [...admin.cookies].map(([k, v]) => `${k}=${v}`).join('; '), origin: 'https://atacante.exemplo' },
+        payload: { tiposPermitidos: ['pdf'], tamanhoMaximoMb: 5 },
+        remoteAddress: admin.ip,
+      })
+      assert.equal(r.statusCode, 403)
+      await assert.rejects(
+        cenario.db.updateTable('configuracaoAnexos').set({ tiposPermitidos: ['pdf', 'svg'] }).execute(),
+        (e: { code?: string }) => e.code === '23514',
+      )
     })
   })
 })
