@@ -17,11 +17,15 @@ powershell -ExecutionPolicy Bypass -File scripts\preparar-banco.ps1   # você ex
 npm run db:migrate              # banco de desenvolvimento
 npm run db:migrate -- teste     # banco de teste (opcional; os testes o recriam)
 npm run admin:criar             # cria o primeiro administrador (senha oculta no terminal)
+npm run seed:demo              # (opcional) dados de demonstração do mock do front, só em netuno_dev vazio
 npm run dev                     # API em http://127.0.0.1:3000/api/saude
 npm run typecheck && npm test && npm run build
 ```
 
-Os e-mails de recuperação, em desenvolvimento, são gravados em `tmp/emails/`
+`npm run admin:resgate -- --totp --senha` devolve o acesso de uma conta que
+perdeu o TOTP ou a senha (só no servidor; ver `docs/06`, seção 2.7).
+
+Os e-mails de recuperação e de convite, em desenvolvimento, são gravados em `tmp/emails/`
 (ignorada pelo git); abra o arquivo para pegar o link. Os testes rodam em série
 (`--test-concurrency=1`) porque compartilham o banco `netuno_test`.
 

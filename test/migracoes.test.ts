@@ -81,10 +81,22 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
     }
   })
 
-  it('CNPJ não é único no banco', async () => {
-    for (let i = 0; i < 2; i++) {
-      await migrador.query(`insert into empresas (nome_fantasia, razao_social, cnpj) values ('A', 'A', '11.222.333/0001-81')`)
-    }
+  it('CNPJ é único no banco, ignorando pontuação e caixa', async () => {
+    await migrador.query(`insert into empresas (nome_fantasia, razao_social, cnpj) values ('A', 'A', '11.222.333/0001-81')`)
+    const duplicado = (cnpj: string) =>
+      codigoDoErro(migrador.query(`insert into empresas (nome_fantasia, razao_social, cnpj) values ('B', 'B', $1)`, [cnpj]))
+    assert.equal(await duplicado('11222333000181'), '23505')
+    assert.equal(await duplicado('11 222 333/0001-81'), '23505')
+    // Sem CNPJ, e CNPJs diferentes, convivem.
+    assert.equal(await duplicado('12.ABC.345/01DE-35'), undefined)
+    assert.equal(await codigoDoErro(migrador.query(`insert into empresas (nome_fantasia, razao_social) values ('C', 'C'), ('D', 'D')`)), undefined)
+  })
+
+  it('empresa_config nasce com a linha única e o catálogo tem ordem', async () => {
+    assert.equal((await migrador.query('select count(*)::int as n from empresa_config')).rows[0].n, 1)
+    const o = await migrador.query('select nome from tributos_catalogo order by ordem')
+    assert.equal(o.rows[0].nome, 'Frete Internacional e Taxas')
+    assert.equal(o.rows[5].nome, 'ICMS')
   })
 
   it('numera o PI pelo contador, sem saltos e ignorando o que o cliente mandar', async () => {
@@ -143,7 +155,7 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
   })
 
   it('desfaz e refaz as migrações (down funciona)', async () => {
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       const r = executarDbmate('rollback', { teste: true, saida: 'capturar' })
       assert.equal(r.status, 0, r.saida.replace(/postgres:\/\/\S+/g, '[url]'))
     }

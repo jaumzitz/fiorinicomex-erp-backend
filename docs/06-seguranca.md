@@ -144,12 +144,40 @@ TOTP no primeiro acesso (o front já faz assim). Até esse momento, quem tiver a
 senha cadastra o *seu* segundo fator. Por isso: cadastre o TOTP do primeiro
 admin logo depois de criar a conta, e use senha longa e única.
 
-**Break-glass (pendente):** se o único admin perder o TOTP e os códigos de
-recuperação, falta um script de reset (a decidir na Etapa 3, junto com a
-gestão de usuários).
+**Break-glass:** ver a seção 2.7 (feito na Etapa 3).
 
 **Limitação:** os limites de login ficam em memória (uma instância). Aceito
 para um VPS único; se houver mais de uma instância, mover para o banco.
+
+### 2.7 Convite e break-glass (Etapa 3, 2026-12-23)
+
+**Convite** (`POST /interno/usuarios`, só `admin`): a API cria a conta de acesso
+sem senha conhecida (a credencial guarda o hash de um valor aleatório que
+ninguém viu), a linha em `usuarios` e a auditoria, e envia o e-mail com o link
+`{URL_PUBLICA}/redefinir-senha?token=...&convite=1`. O token é o do fluxo de
+redefinição do Better Auth (`POST /auth/reset-password`, uso único) com validade
+de **7 dias** (a recuperação de senha dura 1 hora). Depois de definir a senha o
+convidado entra e cadastra o TOTP no primeiro acesso (mesma janela de cadastro
+da seção 2.6). O token só existe no e-mail: nunca em log, resposta ou
+auditoria. Se o envio falhar, a conta fica criada e o convidado pode usar
+"Esqueci minha senha". Em desenvolvimento o e-mail vai para `tmp/emails/`.
+
+**Inativar usuário** apaga as sessões na hora, e a API ainda confere `ativo` a
+cada requisição. Recusa (`409`) inativar a si mesmo (`auto_inativacao`) e
+inativar ou rebaixar o **último administrador ativo** (`ultimo_admin`).
+
+**Break-glass** (o único admin perdeu o TOTP e os códigos de recuperação, ou a
+senha): `npm run admin:resgate -- --totp --senha`, executado **no servidor**
+por quem tem o `.env` e o banco. Não existe rota HTTP para isso (um teste
+confirma). O script pede o e-mail, a nova senha (oculta, 12 a 128 caracteres;
+ou `NETUNO_RESGATE_SENHA`) e a confirmação `RESGATAR`; apaga o TOTP e os códigos
+de recuperação (`--totp`), troca a senha (`--senha`), **encerra todas as
+sessões** da conta e grava `auth.resgate` na auditoria (`usuario_id` nulo,
+`origem: script_local`; sem senha, segredo nem e-mail). Depois, reinicie a API
+(os limites de tentativa de login ficam em memória) e cadastre o novo TOTP
+logo no primeiro login: até lá, quem tiver a senha cadastra o segundo fator.
+Se o acesso ao servidor também se perder, o último recurso é a chave SSH e o
+banco (docs/08).
 
 ## 3. Autorização na API
 
@@ -244,9 +272,10 @@ Decididas: desenvolvedor com acesso a produção; link com OTP por e-mail
 mascarado; MFA obrigatório no portal; retenção de 5 anos; TOTP; sem WAF no
 início.
 
-Falta implementar: API, autenticação, convites, role de **escrita** para o
+Falta implementar: role de **escrita** para o
 fluxo do OTP (`netuno_portal_leitura` só lê), job de
-`limpar_link_efemeros()`, expurgo após 5 anos, plano de break-glass,
+`limpar_link_efemeros()`, expurgo após 5 anos, limite de requisições nas
+rotas `/interno` (hoje só o login tem; Caddy ou plugin, Etapa 5),
 `buscarProcessosDoCliente` e DTOs do portal.
 
 Em aberto: confirmar o prazo legal mínimo de retenção com contador ou

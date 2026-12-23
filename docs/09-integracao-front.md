@@ -5,12 +5,13 @@
 | Assunto | Vale |
 |---|---|
 | Autenticação, papéis, segurança, portal, link | `07-contrato-api.md` |
-| Rotas de cadastro e processo em `/interno` | `referencia/contrato-implementado.md` |
+| Rotas de cadastro e processo em `/interno` | `07-contrato-api.md`, seção 2.7 (consolidado na Etapa 3) |
 
-O segundo descreve a API local que já existiu, e a ligação das telas foi feita
-contra ele (está no `git stash` do repositório do front, para reaproveitar).
-Ignore nele o que é do modo local (sem login, ator fixo). Ao implementar,
-consolide tudo em `07` e apague esta distinção.
+A ligação das telas foi feita contra `referencia/contrato-implementado.md` (a API
+local que já existiu; está no `git stash` do repositório do front). A Etapa 3
+implementou esse comportamento com login e papéis, e as diferenças em relação à
+proposta original de `07` estão na seção 2.7 de `07`. O arquivo de referência é
+só histórico.
 
 ## Regras de que o front depende
 
@@ -30,8 +31,8 @@ consolide tudo em `07` e apague esta distinção.
 - Campo desconhecido no corpo: `422`.
 - Numerário: o front monta os tributos padrão e envia o corpo inteiro.
 - Tributos do catálogo são identificados por `id`.
-- `PATCH /interno/preferencias` aceita `proximoNumeroPi`; abaixo do maior PI
-  + 1, `422`.
+- `PATCH /interno/preferencias` (também `PUT`) aceita `proximoNumeroPi`; abaixo
+  do maior PI + 1, `422`.
 
 ## Pendências do lado do front
 

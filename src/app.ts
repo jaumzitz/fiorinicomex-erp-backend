@@ -2,8 +2,10 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply } f
 import { ErroApi, corpoErro } from './api/erros.js'
 import type { Kysely } from 'kysely'
 import { registrarEu } from './api/eu.js'
+import { registrarRotasInternas } from './api/interno.js'
 import { registrarSaude } from './api/saude.js'
 import type { Auth, UsuarioSessao } from './auth/auth.js'
+import type { EnviarEmail } from './auth/email.js'
 import { registrarRotasAuth, cabecalhosDe } from './auth/rotas.js'
 import { resolverSessao } from './auth/sessao.js'
 import type { TentativasLogin } from './auth/tentativas.js'
@@ -29,6 +31,8 @@ export interface OpcoesApp {
     db: Kysely<Banco>
     auth: Auth
     urlPublica: string
+    /** Transporte do e-mail de convite (arquivo em dev, descartado até haver SMTP). */
+    enviarEmail: EnviarEmail
     origensPermitidas: string[]
     trustProxy?: boolean
     tentativas?: TentativasLogin
@@ -105,9 +109,10 @@ export async function criarApp(opcoes: OpcoesApp): Promise<FastifyInstance> {
 
   registrarSaude(app, opcoes.bancoOk)
   if (opcoes.auth) {
-    const { db, auth, urlPublica, tentativas } = opcoes.auth
+    const { db, auth, urlPublica, tentativas, enviarEmail } = opcoes.auth
     registrarRotasAuth(app, { db, auth, urlPublica, tentativas })
     registrarEu(app, db)
+    await registrarRotasInternas(app, db, { auth, enviarEmail, urlPublica })
   }
 
   return app

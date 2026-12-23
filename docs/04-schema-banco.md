@@ -103,10 +103,9 @@ nativa). `public` não tem mais acesso ao schema `public`.
   Custo: criações de PI se serializam (irrelevante para um operador).
 - **Índices de unicidade sem diferenciar maiúsculas:** `usuarios` por
   `lower(email)` e `tributos_catalogo` por `lower(nome)` (o `domain.ts` exige).
-  **CNPJ não é único no banco**: só índice parcial `empresas_cnpj_idx`; a API
-  recusa duplicado comparando só dígitos.
+  **CNPJ é único pelo valor normalizado** (migração da Etapa 3, abaixo).
 - `preferencias_sistema` nasce com a linha padrão (como `configuracao_seguranca`);
-  `empresa_config` não (tem colunas obrigatórias): a Etapa 3 a cria.
+  `empresa_config` ganhou a linha na migração da Etapa 3.
 - **`exportador_id` é FK opcional para `empresas`** (resolvido 2026-08-15) —
   ver a nota em [03-modelo-dominio.md](03-modelo-dominio.md) sobre como o
   front-end resolve isso sem exigir cadastro prévio (cria a empresa
@@ -419,6 +418,33 @@ editada.
   aplicada fora da migração, no provisionamento**. O filtro por empresa
   continua no código da API; as views só aplicam regras globais.
 
+## Ajustes da Etapa 3 (migração 2026-12-23)
+
+Migração `20261223000000_cadastros_etapa3.sql` (as anteriores não foram editadas):
+
+- **`ordem`** em `contatos_empresa`, `processo_produtos`, `numerario_tributos` e
+  `processo_fornecedores_cotados`: sem ela o Postgres devolve as linhas em
+  ordem indefinida depois de um UPDATE, e o front mostra as listas na ordem em
+  que foram montadas. `tributos_catalogo.ordem` é coluna de identidade (ordem
+  de cadastro; os seis itens padrão ficam primeiro).
+- **CNPJ único** (`empresas_cnpj_normalizado_unico_idx`): índice sobre o CNPJ sem
+  pontuação e em maiúsculas (cobre o CNPJ alfanumérico de 2026), contando empresas
+  inativas. A API confere antes (`409 cnpj_duplicado`); o índice cobre duas
+  requisições simultâneas. Substitui a decisão anterior "CNPJ não é único no banco".
+- **`empresas_identificacao_check` removido**: o contrato diz que CNPJ, `taxId` e
+  país são opcionais mesmo conforme `estrangeira` (empresa em elaboração; troca de
+  brasileira para estrangeira com o outro documento ainda preenchido). O formato
+  do CNPJ é validado na API.
+- **`empresa_config`** nasce com a linha única (`nome` e `razao_social` vazios): a API só faz UPDATE.
+- **Número do PI**: segue a tabela `pi_contador` com gatilho, como já estava
+  (a escolha foi mantida: sem saltos). O número é sempre `PI-{n}`, sem zeros à
+  esquerda (o mock do front tem `PI-0994`; no banco vira `PI-994`).
+- Mudar `proximoNumeroPi` trava a linha do contador, confere o maior `PI-n`
+  existente e grava `ultimo_numero = novo - 1`.
+- Alterações em itens do PI (produtos, comentários, numerário, cotações) atualizam
+  `processos.atualizado_em` explicitamente: o gatilho só dispara em UPDATE da
+  própria linha.
+
 ## Mapeamento tipo TypeScript → tabela
 
 | Tipo em `domain.ts` | Tabela(s) |
@@ -462,7 +488,7 @@ infraestrutura de auth/segurança, sem contrapartida em `domain.ts`.
 5. ~~Onde ficam os arquivos~~ → **[DECIDIDO 2026-12-21]** no disco do
    servidor: `anexos/{processo_id}/{anexo_id}`, com o nome original só no
    banco. Ver [08-implantacao-vps.md](08-implantacao-vps.md), seção 5.
-6. **Geração do número do PI → PENDENTE DE CONFIRMAÇÃO (2026-12-22).** Em
+6. **Geração do número do PI → implementado com o contador (Etapa 3); o usuário ainda pode trocar (2026-12-22).** Em
    2026-09-27 foi escolhida uma `sequence`, que pula números quando um
    cadastro falha. A migração implementa a tabela `pi_contador` (recomendada,
    sem saltos; é o que `domain.ts` e a API local já assumem). Se o usuário

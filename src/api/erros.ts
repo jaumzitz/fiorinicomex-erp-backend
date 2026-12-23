@@ -23,3 +23,19 @@ export class ErroApi extends Error {
 }
 
 export const corpoErro = (codigo: string, mensagem: string) => ({ codigo, mensagem })
+
+export const naoEncontrado = () => new ErroApi(404, 'nao_encontrado', 'Recurso não encontrado.')
+
+export const conflito = (codigo: string, mensagem: string) => new ErroApi(409, codigo, mensagem)
+
+export const proibido = () => new ErroApi(403, 'proibido', 'Operação não permitida para o seu papel.')
+
+export const invalidos = (campos: CampoInvalido[]) => new ErroApi(422, 'validacao', 'Dados inválidos.', campos)
+
+export const invalido = (campo: string, motivo: string) => invalidos([{ campo, motivo }])
+
+/** Violação de unicidade do Postgres (código 23505), opcionalmente de uma constraint. */
+export function violouUnico(erro: unknown, constraint?: string): boolean {
+  const e = erro as { code?: string; constraint?: string } | null
+  return e?.code === '23505' && (constraint === undefined || e.constraint === constraint)
+}

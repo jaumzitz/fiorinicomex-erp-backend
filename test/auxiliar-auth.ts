@@ -41,7 +41,7 @@ export function criarCenario() {
       return criarApp({
         bancoOk: () => bancoResponde(db),
         logLevel: 'silent',
-        auth: { db, auth, urlPublica: ORIGEM, origensPermitidas: [], tentativas },
+        auth: { db, auth, urlPublica: ORIGEM, origensPermitidas: [], tentativas, enviarEmail: async (e) => void emails.push(e) },
       })
     },
     async criarUsuario(papel: 'admin' | 'desenvolvedor' = 'admin') {
@@ -65,7 +65,7 @@ export class Cliente {
     this.ip = ip
   }
 
-  async requisitar(metodo: 'GET' | 'POST', url: string, corpo?: unknown, opcoes: { origem?: string | null; ip?: string } = {}) {
+  async requisitar(metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, corpo?: unknown, opcoes: { origem?: string | null; ip?: string } = {}) {
     const headers: Record<string, string> = {}
     if (this.cookies.size) headers.cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ')
     const origem = opcoes.origem === undefined ? ORIGEM : opcoes.origem
@@ -97,6 +97,18 @@ export class Cliente {
 
   get(url: string) {
     return this.requisitar('GET', url)
+  }
+
+  put(url: string, corpo: unknown = {}, opcoes?: { origem?: string | null; ip?: string }) {
+    return this.requisitar('PUT', url, corpo, opcoes)
+  }
+
+  patch(url: string, corpo: unknown = {}, opcoes?: { origem?: string | null; ip?: string }) {
+    return this.requisitar('PATCH', url, corpo, opcoes)
+  }
+
+  delete(url: string, opcoes?: { origem?: string | null; ip?: string }) {
+    return this.requisitar('DELETE', url, undefined, opcoes)
   }
 }
 

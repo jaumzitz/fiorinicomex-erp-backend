@@ -16,7 +16,9 @@
     "db:rollback": "node --env-file-if-exists=.env --import tsx scripts/db.ts rollback",
     "db:status": "node --env-file-if-exists=.env --import tsx scripts/db.ts status",
     "db:nova": "node --env-file-if-exists=.env --import tsx scripts/db.ts new",
-    "admin:criar": "node --env-file-if-exists=.env --import tsx scripts/criar-admin.ts"
+    "admin:criar": "node --env-file-if-exists=.env --import tsx scripts/criar-admin.ts",
+    "admin:resgate": "node --env-file-if-exists=.env --import tsx scripts/resgate-admin.ts",
+    "seed:demo": "node --env-file-if-exists=.env --import tsx scripts/seed-demo.ts"
   },
   "dependencies": {
     "better-auth": "^1.7.31",

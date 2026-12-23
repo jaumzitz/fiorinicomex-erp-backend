@@ -26,6 +26,7 @@ export interface EventoAuditoria {
   entidade: string
   entidadeId?: string | null
   /** Nunca segredo, token, código, senha ou e-mail. */
+  valorAnterior?: Record<string, unknown> | null
   valorNovo?: Record<string, unknown> | null
   ip?: string | null
 }
@@ -39,7 +40,7 @@ export async function registrarAuditoria(db: Kysely<Banco>, e: EventoAuditoria):
       acao: e.acao,
       entidade: e.entidade,
       entidadeId: e.entidadeId ?? null,
-      valorAnterior: null,
+      valorAnterior: e.valorAnterior ? JSON.stringify(e.valorAnterior) : null,
       valorNovo: e.valorNovo ? JSON.stringify(e.valorNovo) : null,
       ipTruncado: truncarIp(e.ip),
     })

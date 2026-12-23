@@ -4,58 +4,13 @@
 // Senha: variável NETUNO_ADMIN_SENHA ou lida de forma oculta no terminal
 // (digitada duas vezes). Nunca por argumento de linha de comando e nunca no log.
 // O TOTP é cadastrado no primeiro login, pela tela do front.
-import readline from 'node:readline/promises'
 import { criarAuth } from '../src/auth/auth.js'
 import { emailDescartado } from '../src/auth/email.js'
 import { ErroCriarUsuario, criarUsuarioInterno } from '../src/auth/usuarios.js'
 import { criarBanco } from '../src/banco/conexao.js'
 import { urlBanco } from '../src/banco/url.js'
 import { lerConfig } from '../src/config.js'
-
-async function perguntar(texto: string): Promise<string> {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-  try {
-    return (await rl.question(texto)).trim()
-  } finally {
-    rl.close()
-  }
-}
-
-/** Lê uma linha sem ecoar. Exige terminal interativo. */
-function perguntarOculto(texto: string): Promise<string> {
-  if (!process.stdin.isTTY) {
-    throw new Error('Terminal não interativo: defina NETUNO_ADMIN_SENHA no ambiente.')
-  }
-  return new Promise((resolve, reject) => {
-    process.stdout.write(texto)
-    const entrada = process.stdin
-    let valor = ''
-    entrada.setRawMode(true)
-    entrada.resume()
-    entrada.setEncoding('utf8')
-    const fim = () => {
-      entrada.setRawMode(false)
-      entrada.pause()
-      entrada.removeListener('data', aoTecla)
-      process.stdout.write('\n')
-    }
-    const aoTecla = (tecla: string) => {
-      for (const c of tecla) {
-        if (c === '\r' || c === '\n') {
-          fim()
-          return resolve(valor)
-        }
-        if (c === '\u0003') {
-          fim()
-          return reject(new Error('Cancelado.'))
-        }
-        if (c === '\u007f' || c === '\b') valor = valor.slice(0, -1)
-        else valor += c
-      }
-    }
-    entrada.on('data', aoTecla)
-  })
-}
+import { perguntar, perguntarOculto } from './terminal.js'
 
 const config = lerConfig()
 const db = criarBanco({ url: urlBanco({ papel: 'app' }), max: 2 })
@@ -70,8 +25,8 @@ try {
   const email = process.env.NETUNO_ADMIN_EMAIL ?? (await perguntar('E-mail: '))
   let senha = process.env.NETUNO_ADMIN_SENHA
   if (!senha) {
-    senha = await perguntarOculto('Senha (12 a 128 caracteres): ')
-    if (senha !== (await perguntarOculto('Repita a senha: '))) throw new ErroCriarUsuario('As senhas não coincidem.')
+    senha = await perguntarOculto('Senha (12 a 128 caracteres): ', 'NETUNO_ADMIN_SENHA')
+    if (senha !== (await perguntarOculto('Repita a senha: ', 'NETUNO_ADMIN_SENHA'))) throw new ErroCriarUsuario('As senhas não coincidem.')
   }
 
   await criarUsuarioInterno(db, auth, { nome, email, senha }, 'admin')

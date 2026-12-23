@@ -50,5 +50,40 @@ Detalhes e diferenças:
 6. O corpo do login e do `verify-totp` **não traz `token`** (só o cookie).
 7. `request-password-reset`: `redirectTo` precisa ser de uma origem permitida; senão
    a API recusa. O front já envia `${origin}/redefinir-senha`.
-8. Convite de usuário (`&convite=1`) ainda não existe no back; entra com a
+8. Convite de usuário (`&convite=1`): implementado na Etapa 3 (ver abaixo); entrou com a
    gestão de usuários (Etapa 3).
+
+## Etapa 3: cadastros e processos (2026-12-23)
+
+Rotas `/api/interno/*` implementadas conforme o contrato com que o front foi
+ligado (`docs/07`, seção 2.7). O que muda ou precisa de atenção no front:
+
+1. **Datas de auditoria viram instantes ISO.** `criadoEm`/`atualizadoEm` do PI,
+   `Comentario.criadoEm`, `Anexo.enviadoEm` e `Usuario.criadoEm` chegam como
+   `2026-12-23T14:05:00.000Z` (a API local mandava `YYYY-MM-DD`). Formatar com
+   `new Date(...)` e fuso `America/Sao_Paulo`; as datas do PI (`previsaoEmbarque`
+   etc.) continuam `YYYY-MM-DD`. Ordenar por `criadoEm` já funciona como texto.
+2. **Número do PI** sem zeros à esquerda (`PI-994`, não `PI-0994`).
+3. **Erros**: `409` com `codigo` `cnpj_duplicado`, `email_duplicado`,
+   `transicao_invalida`, `auto_inativacao` e `ultimo_admin` (inativar a si mesmo
+   ou o último administrador); `403 proibido` quando o desenvolvedor tenta criar
+   usuário ou mudar `papel` (esconder esses botões para o papel
+   `desenvolvedor`); `400 requisicao_invalida` para id mal formado. Os motivos
+   de validação (`campos[].motivo`) são os de `07`, seção 2.7.
+4. **Usuário convidado**: `POST /interno/usuarios` cria a conta e envia o e-mail
+   com o link `/redefinir-senha?token=...&convite=1`; a tela de redefinição deve
+   tratar `convite=1` ("Defina sua senha") e, depois de definir a senha, levar ao
+   login (o TOTP é cadastrado no primeiro acesso). O convidado só passa a ver
+   `ativo` e `papel` da lista; `email` não muda (campo no `PATCH` dá `422`).
+5. **Sem 204**: `DELETE` de produto, comentário e numerário devolvem o PI
+   completo (200), como o front já espera.
+6. **`proximoNumeroPi`**: o `PATCH /interno/preferencias` (ou `PUT`) recusa valor
+   até o maior PI existente com `422` e `campos: [{ campo: "proximoNumeroPi",
+   motivo: "abaixo_do_minimo" }]`.
+7. **`EmpresaConfig`**: `logoHorizontalUrl` e `iconeUrl` só aparecem depois do
+   upload (Etapa 4).
+8. **Dados de demonstração** (`npm run seed:demo` no back-end) reproduzem o mock
+   com ids em UUID novos: não dependa de ids como `emp-1` nem `pi-1` em testes
+   do front contra a API.
+9. **Ainda não existem** (Etapa 4 em diante): anexos, imagens da empresa, link do
+   PI, `GET .../auditoria`, versão esperada no `PATCH` e `Idempotency-Key`.

@@ -43,7 +43,7 @@ e há um teste que aplica as migrações num banco vazio.
 `docs/07`, seção 2.1). Falta o usuário definir `BETTER_AUTH_SECRET` no `.env`,
 rodar `npm run db:migrate` (já aplicada em dev e teste) e criar o admin com
 `npm run admin:criar`. Convite de usuários e o reset de TOTP (break-glass)
-ficam para a Etapa 3, com a gestão de usuários.
+foram feitos na Etapa 3, com a gestão de usuários.
 
 Better Auth com e-mail e senha + TOTP obrigatório, sem auto-cadastro; script
 que cria o primeiro administrador; `GET /api/interno/eu`; verificação de
@@ -58,6 +58,13 @@ instalada e registre as diferenças em `docs/pendencias-front.md`.
 **Pronto quando:** testes cobrem o fluxo completo e as recusas.
 
 ## Etapa 3: cadastros e processos (`/api/interno`)
+
+**Status (2026-12-23):** implementada e testada: processos (cotados, produtos,
+comentários), numerário, empresas e contatos, catálogo de tributos, usuários
+com convite, preferências, dados da empresa e configuração de segurança;
+`npm run seed:demo` e `npm run admin:resgate` (break-glass). Ficam para a
+Etapa 4 os anexos e as imagens da empresa. Decisões e diferenças em relação à
+proposta: `docs/07`, seção 2.7. Migração nova: `20261223000000`.
 
 Portar as rotas de `referencia/api-sqlite/src/api/` para PostgreSQL, seguindo
 `docs/09-integracao-front.md`, com os testes correspondentes e dados de

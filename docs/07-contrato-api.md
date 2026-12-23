@@ -3,9 +3,10 @@
 > **2026-12-21:** hospedagem em VPS
 > ([08-implantacao-vps.md](08-implantacao-vps.md)).
 
-Status: **proposta de 2026-12-19, para revisão.** Nada disto está
-implementado: não existe API nem endpoint. O front já tem o cliente da
-autenticação (seção 2.1); o restante ainda roda sobre Contexts mockados. Este documento é o que o lote 2 (migrar os Contexts para
+Status: a autenticação (2.1) foi implementada na Etapa 2 e as rotas `/interno`
+(2.2 a 2.6) na Etapa 3 (2026-12-23). **O que difere da proposta original está na
+seção 2.7 e vale sobre o texto acima dela.** Portal e link por PI (seções 3 e 4)
+seguem como proposta. O front ainda roda sobre Contexts mockados. Este documento é o que o lote 2 (migrar os Contexts para
 a API) e o back-end vão seguir, depois de revisado.
 
 Fontes: [03-modelo-dominio.md](03-modelo-dominio.md) / `src/types/domain.ts`
@@ -202,9 +203,9 @@ relacionamento certo.
 
 | Método e rota | Corpo | Resposta |
 |---|---|---|
-| `POST /interno/processos/{id}/produtos` | `{ nome, quantidade, unidadeMedida }` | `201` + `Produto` |
-| `PATCH /interno/processos/{id}/produtos/{produtoId}` | parcial dos mesmos campos | `Produto` |
-| `DELETE /interno/processos/{id}/produtos/{produtoId}` | | `204` |
+| `POST /interno/processos/{id}/produtos` | `{ nome, quantidade, unidadeMedida }` | `201` + PI completo (2.7) |
+| `PATCH /interno/processos/{id}/produtos/{produtoId}` | parcial dos mesmos campos | PI completo (2.7) |
+| `DELETE /interno/processos/{id}/produtos/{produtoId}` | | `200` + PI completo (2.7) |
 
 **Numerário** (1:1 com o PI, sem `id` próprio; máquina de estados em
 [01-dominio-negocio.md](01-dominio-negocio.md)). Edição só em
@@ -318,6 +319,102 @@ se o desenvolvedor deve poder tudo, basta remover a restrição no handler.
 
 `logoHorizontalUrl`/`iconeUrl` são caminhos de rotas da API que servem a
 imagem.
+
+### 2.7 Estado da implementação das rotas `/interno` (Etapa 3, 2026-12-23)
+
+Implementado e testado (`test/api-interno.test.ts`). O contrato que o front usou
+para ligar as telas era o da API local (`referencia/contrato-implementado.md`);
+onde ele difere da proposta acima, **vale o que está aqui**.
+
+**Formato das respostas**
+- Mutação de **processo** (status, `PATCH`, produtos, comentários, numerário, em
+  todas as rotas) devolve o **PI completo** (`ProcessoImportacao`), `200`; `201`
+  ao criar PI, produto, comentário e o numerário novo (`PUT`). Não há `204`:
+  `DELETE` de produto e de numerário devolve o PI; `DELETE` de comentário
+  inativa (`ativo = false`) e o comentário continua na resposta.
+- Mutação de empresa ou contato devolve a `Empresa` completa (contatos ativos e
+  inativos). Tributo e usuário devolvem a própria entidade.
+- `GET /interno/processos` e `GET /interno/empresas` devolvem **array inteiro**,
+  sem filtros, paginação nem `ProcessoResumo` (o front mantém tudo em memória).
+  Ordem: PIs por `criadoEm` e número decrescentes; empresas por `criadoEm`
+  decrescente; catálogo na ordem de cadastro. Filtros, `cursor` e resumo ficam
+  para quando a lista crescer.
+- Opcional vazio **sai ausente** (nunca `null`). No `PATCH`, `null` (ou `""`)
+  limpa um opcional e campo ausente não mexe. Textos que o domínio exige mas
+  podem ficar em branco (nome de contato, de produto, descrição de tributo,
+  `invoice`, dados da empresa) aceitam `null`/`""` e voltam `""`.
+- `criadoEm`, `atualizadoEm`, `enviadoEm` e `Comentario.criadoEm` são instantes
+  ISO 8601 UTC; as datas do PI são `YYYY-MM-DD` ("hoje" em `America/Sao_Paulo`).
+- Dinheiro, câmbio e quantidade trafegam como `number` e vão ao banco como
+  `numeric` (2, 4 e 3 casas, arredondando; tetos das colunas). Negativos: `422`.
+
+**Validação**
+- Corpo `strict`: **qualquer campo fora da lista é `422` com motivo
+  `campo_nao_permitido`**, inclusive `id`, `numero`, `autor`, `criadoEm`, `ativo`,
+  `atualizadoPor` (a proposta de descartar em silêncio os campos "do servidor"
+  não foi adotada; o front não devolve o objeto inteiro num `PATCH`).
+- Motivos em `campos`: `obrigatorio`, `tipo_invalido`, `formato_invalido`,
+  `valor_invalido`, `abaixo_do_minimo`, `acima_do_maximo`, `campo_nao_permitido`,
+  `empresa_invalida`, `fornecedor_nao_cotado`. Nunca o valor enviado.
+- Identificador de rota que não é UUID: `400 requisicao_invalida`; UUID que não
+  existe (ou de outro PI): `404`. UUID inválido no corpo: `422`.
+- Ações sem dados (`inativar`, `liberar`...) aceitam corpo ausente ou `{}`.
+
+**Regras por recurso**
+- *Processos*: `POST` só aceita `{ clienteId, modal }` (cliente ativo com papel
+  `cliente`). O número vem do gatilho de `pi_contador`, na transação do insert
+  (sem saltos). `PATCH` com a lista de 2.2; exportador e fornecedores precisam ser
+  empresas ativas com o papel certo (conferido só no que muda); o fornecedor
+  aceito precisa estar entre os cotados e tirar a cotação do aceito o desfaz;
+  `fornecedoresCotadosIds` substitui o conjunto e **preserva a ordem enviada**.
+  Cada escrita trava a linha do PI (`for update`): duas edições não se misturam.
+  A versão esperada (`atualizadoEm` -> `409 conflito_versao`) e a
+  `Idempotency-Key` **não** foram implementadas.
+- *Numerário*: `PUT` cria (`201`) ou substitui o rascunho (`200`); `registrar-pagamento`
+  aceita `{ numerarioPagoEm? }` (mantém a data existente, senão hoje); `enviar`
+  vale em `liberado` e `pago` e só registra a data. Cada item é ligado ao
+  catálogo pelo nome, sem diferenciar maiúsculas (FK opcional). Estado errado:
+  `409 transicao_invalida`; sem numerário: `404`.
+- *Empresas*: CNPJ, `taxId` e país são **opcionais** mesmo conforme `estrangeira`
+  (a proposta exigia). CNPJ, quando informado, tem os dígitos conferidos (inclusive
+  o alfanumérico) e é único (`409 cnpj_duplicado`, contando inativas); e-mail tem o
+  formato conferido; as duas regras valem só quando o valor muda. Na criação
+  `tiposRelacionamento` tem pelo menos um item; no `PATCH` pode ficar `[]`. Não há
+  `DELETE`.
+- *Catálogo*: `PATCH` só `padrao` (renomear: `422`). `POST` de nome já existente
+  responde `200` (reativando, se estava inativo).
+- *Usuários*: `papel` padrão `admin`; `PATCH` só `nome`, `cargo` e `papel` (e-mail
+  imutável); nunca devolve `auth_id`. **Só `admin` cria usuário e muda `papel`**
+  (`403 proibido` para o desenvolvedor); o resto vale para os dois papéis.
+  `409`: `email_duplicado`, `auto_inativacao`, `ultimo_admin` (inativar ou
+  rebaixar o último admin ativo). Inativar apaga as sessões. Convite por e-mail:
+  `docs/06`, seção 2.7.
+- *Preferências*: `PATCH` **e** `PUT` (mesma função, parcial: `docs/07` dizia PUT, o
+  front usa PATCH); `proximoNumeroPi` até o maior PI existente: `422
+  abaixo_do_minimo`.
+- *Dados da empresa*: `GET` sempre devolve todas as strings; logo e ícone entram
+  na Etapa 4. Dados bancários mudam com auditoria de antes e depois.
+- *Segurança*: valida cada campo contra `LIMITES_CONFIGURACAO_SEGURANCA`;
+  `atualizadoEm`/`atualizadoPor` só aparecem depois da primeira alteração por um
+  usuário.
+
+**Autorização:** toda rota exige sessão plena (negado por padrão). Papel e usuário
+vêm da sessão e do banco a cada requisição; `autor` e `usuarioId` do comentário
+e os campos de auditoria saem da sessão. As rotas internas não têm escopo de
+empresa (os dois papéis veem tudo); o isolamento por empresa é do portal.
+
+**Auditoria** (`auditoria`, na mesma transação da escrita): `processo.criado`,
+`processo.status_alterado`, `processo.atualizado` (só `numerarioEnviadoEm`,
+`numerarioPagoEm`, `numeroDi`), `numerario.gravado|liberado|liberacao_desfeita|pago|enviado|excluido`,
+`comentario.visibilidade_alterada`, `empresa.criada|atualizada|inativada|reativada`
+(CNPJ e papéis), `tributo_catalogo.*`, `usuario.criado|atualizado|inativado|reativado`,
+`preferencias.atualizada`, `empresa_config.atualizada`,
+`configuracao_seguranca.atualizada`. Sem texto de comentário, contatos, e-mails,
+senhas nem tokens.
+
+**Pendente neste grupo:** anexos, link do PI e imagens da empresa (Etapa 4 e
+seguintes); `GET /interno/processos/{id}/auditoria`; limite de requisições nas
+rotas `/interno`.
 
 ## 3. Rotas do portal (`/portal/*`)
 

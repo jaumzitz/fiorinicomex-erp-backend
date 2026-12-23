@@ -18,6 +18,7 @@ const app = await criarApp({
     db,
     auth,
     urlPublica: config.URL_PUBLICA,
+    enviarEmail,
     origensPermitidas: config.ORIGENS_PERMITIDAS,
     trustProxy: config.TRUST_PROXY,
   },
