@@ -12,17 +12,19 @@ API REST + PostgreSQL, a ser implantada em um VPS Hostinger (ainda não
 contratado). O front-end (React) fica em outro repositório,
 `../fiorinicomex-erp-frontend-claude`, e hoje roda sobre dados mockados.
 
-**Estado (Etapa 2):** Fastify, banco migrado, `GET /api/saude` e autenticação
-(Better Auth: e-mail, senha e TOTP; `GET /api/interno/eu`; primeiro admin por
-`npm run admin:criar`). Rotas de negócio (cadastros e processos) vêm na Etapa 3.
-Comandos e passos de banco: `README.md`.
+**Estado:** Etapas 1 a 4 prontas (esqueleto e banco, autenticação, cadastros e
+processos em `/api/interno`, anexos e identidade da empresa). Falta a Etapa 5
+(implantação), que depende de contratar o VPS. Repositório remoto:
+`https://github.com/jaumzitz/fiorinicomex-erp-backend`. Comandos e passos de
+banco: `README.md`. Pendências do front: `docs/pendencias-front.md`.
 
 Comece por `docs/00-plano-de-trabalho.md`.
 
 ## Stack decidida
 
 Node LTS + TypeScript + **Fastify**, validação com **Zod**, acesso a dados com
-**Kysely**, **PostgreSQL 17**, **Better Auth** (sessão no banco + TOTP),
+**Kysely**, **PostgreSQL** (local na v19; confira a versão de produção em
+`docs/08`), **Better Auth** (sessão no banco + TOTP),
 migrações em SQL puro com **dbmate**, testes com `node:test`. Em produção,
 Docker Compose + Caddy. **Desenvolvimento local: PostgreSQL instalado no
 Windows, sem Docker.**
@@ -32,7 +34,8 @@ Não usar Kubernetes, Keycloak, MinIO, Redis nem ORM com schema próprio.
 ## Estrutura
 
 ```
-src/           API (a criar)
+src/           API (Fastify), auth, armazenamento de arquivos
+scripts/       admin:criar, admin:resgate, seed:demo, preparar-banco
 db/migrations/ schema, fonte de verdade
 test/          testes contra um banco de teste
 deploy/        compose, Caddyfile, scripts (etapa de deploy)
@@ -64,8 +67,9 @@ passa a ser a fonte de verdade de schema, contrato, segurança e implantação.
   `camelCase` no JSON, `snake_case` no banco. Não traduza para inglês.
 - Datas `YYYY-MM-DD`; instantes em ISO 8601 UTC. Regras que dependem de "hoje"
   usam `America/Sao_Paulo`.
-- Número do PI é sempre `"PI-{n}"` no banco; o separador é só de exibição no
-  front.
+- Número do PI é sempre `"PI-{n}"` no banco, gerado por uma **sequence** do
+  PostgreSQL (aceita saltos); o separador é só de exibição no front. O valor
+  inicial em produção é definido pelo usuário.
 - Soft delete via `ativo` para empresas, contatos, comentários, usuários e
   catálogo de tributos. Exclusão real só para produtos, anexos e itens de
   tributo.
@@ -79,6 +83,9 @@ passa a ser a fonte de verdade de schema, contrato, segurança e implantação.
   corpo da requisição. Papel e empresa vêm da sessão.
 - Nada de senha, token, segredo TOTP, corpo de requisição ou dado pessoal em
   log ou mensagem de erro.
+- Anexos ficam em disco fora do repositório (`ARMAZENAMENTO_DIR`); o tipo é
+  decidido pelo conteúdo, nunca pela extensão. Os tipos aceitos são
+  configuráveis pelo admin, só dentro de um catálogo fechado no código.
 - Segredos em `.env` (ignorado pelo git). Nunca peça senha no chat nem
   imprima o conteúdo do `.env`.
 - O banco nunca é exposto à internet.
@@ -93,7 +100,8 @@ passa a ser a fonte de verdade de schema, contrato, segurança e implantação.
 
 ## Git
 
-Branch de trabalho: `develop`. Commit e push só quando o usuário pedir.
+Branch de trabalho: `develop`, remoto `origin`. Commit e push só quando o
+usuário pedir.
 Comunique-se em português do Brasil.
 
 ## Fora de escopo por enquanto
