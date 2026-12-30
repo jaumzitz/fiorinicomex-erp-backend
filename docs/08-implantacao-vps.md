@@ -10,7 +10,7 @@ provisionado.
 | Item | Escolha |
 |---|---|
 | Plano | **KVM 2**: 2 vCPU, 8 GB RAM, 100 GB NVMe |
-| Sistema | Ubuntu Server LTS (24.04 ou mais novo), sem painel de controle |
+| Sistema | **Ubuntu Server 26.04 LTS** (suporte até 2031; modelo "Ubuntu puro" da Hostinger, sem painel e sem o modelo com Docker). O 24.04 serve como alternativa. Conferido em 2026-12-29: a Hostinger lista 22.04, 24.04 e 26.04, e o Docker Engine tem repositório oficial para o 26.04. Scripts em `deploy/linux/` |
 | Região | Data center no **Brasil** (conferir na contratação) |
 
 Preços vistos em 2026-12-21 na página brasileira da Hostinger (conferir no
@@ -156,6 +156,27 @@ no reload.
 Convite e recuperação de senha passam a depender de e-mail **já na primeira
 versão**.
 
+### 4.1 E-mail (SMTP)
+
+Implementado em `src/auth/email.ts` (nodemailer). Variáveis no `.env` do servidor
+(`.env.example`): `SMTP_HOST` (`smtp.gmail.com`), `SMTP_PORT`, `SMTP_USUARIO`,
+`SMTP_SENHA` (**senha de app** da conta criada para o software, com verificação
+em duas etapas), `SMTP_REMETENTE_NOME`, `SMTP_REMETENTE_ENDERECO` e, só para
+portas fora de 587/465, `SMTP_MODO_TLS` (`starttls` ou `implicito`).
+
+- Em produção a API **não inicia** sem as seis variáveis (a mensagem cita só
+  nomes). Em desenvolvimento, SMTP definido envia de verdade; vazio grava em
+  `tmp/emails`.
+- Porta 587: STARTTLS obrigatório (sem STARTTLS a conexão é recusada, nunca cai
+  para texto puro); 465: TLS implícito. Certificado verificado, TLS 1.2+,
+  timeouts de 10 s (conexão) e 20 s (socket).
+- Destinatário validado (sem CR/LF, vírgula, aspas ou ângulos). Falha de envio
+  vira só um código genérico no log (`CONEXAO`, `TLS`, `AUTENTICACAO`,
+  `TEMPO_ESGOTADO`...), sem endereço, link ou token, e não altera a resposta HTTP.
+- Teste no servidor, sem imprimir segredos: `npm run email:testar -- seu@email`.
+- Gmail/Workspace limita o remetente à conta autenticada (ou alias cadastrado):
+  `SMTP_REMETENTE_ENDERECO` deve ser a própria conta ou um alias dela.
+
 ## 5. Arquivos (anexos, logo, ícone)
 
 - Raiz configurada por `ARMAZENAMENTO_DIR` (em produção, caminho **absoluto** obrigatório:
@@ -248,6 +269,7 @@ Este repositório é o do back-end; o compose, o Caddyfile e os scripts ficam em
   VPS.
 - E-mail: conferir SPF, DKIM e DMARC do Google Workspace. Não mexer nos MX.
 - Conferir no primeiro dia se o VPS consegue sair pela porta 587.
+  O teste é `npm run email:testar -- endereco@exemplo.com.br` (ver seção 4.1).
 
 ## 11. Ordem de execução
 
