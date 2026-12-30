@@ -79,7 +79,12 @@ export function criarAuth({ db, config, enviarEmail }: OpcoesAuth) {
           .where('authId', '=', user.id)
           .executeTakeFirst()
         if (!ativo?.ativo) return
-        await enviarEmail({ tipo: 'redefinicao_senha', para: user.email, ...textoRedefinicao(url) })
+        // Falha de envio não muda a resposta da rota (nem revela se a conta existe).
+        try {
+          await enviarEmail({ tipo: 'redefinicao_senha', para: user.email, ...textoRedefinicao(url) })
+        } catch {
+          // o transporte já registrou o código genérico
+        }
       },
     },
     plugins: [

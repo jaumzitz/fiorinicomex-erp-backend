@@ -54,8 +54,8 @@ recusa valor menor ou igual ao maior PI; ver `docs/08`, seção 3).
 `npm run admin:resgate -- --totp --senha` devolve o acesso de uma conta que
 perdeu o TOTP ou a senha (só no servidor; ver `docs/06`, seção 2.7).
 
-Os e-mails de recuperação e de convite, em desenvolvimento, são gravados em `tmp/emails/`
-(ignorada pelo git); abra o arquivo para pegar o link. Anexos, logo e ícone ficam em
+Os e-mails de recuperação e de convite, em desenvolvimento sem `SMTP_*` no `.env`, são gravados em `tmp/emails/`
+(ignorada pelo git); abra o arquivo para pegar o link. Com `SMTP_*` definido, o envio é real; `npm run email:testar -- seu@email` confere a configuração. Anexos, logo e ícone ficam em
 `ARMAZENAMENTO_DIR` (padrão `tmp/armazenamento/`, também ignorada); em produção use um caminho
 absoluto fora do repositório. Os testes usam uma pasta temporária do sistema. Os testes rodam em série
 (`--test-concurrency=1`) porque compartilham o banco `netuno_test`.

@@ -11,6 +11,8 @@ import pg from 'pg'
 import { Armazenamento } from '../src/armazenamento/disco.js'
 import { cabecalhoDisposicao, sanitizarNome } from '../src/armazenamento/nomes.js'
 import { lerConfig } from '../src/config.js'
+
+const SMTP_OK = { SMTP_HOST: 'smtp.exemplo.com', SMTP_PORT: '587', SMTP_USUARIO: 'a@exemplo.com', SMTP_SENHA: 's', SMTP_REMETENTE_NOME: 'Netuno', SMTP_REMETENTE_ENDERECO: 'a@exemplo.com' }
 import { urlBanco } from '../src/banco/url.js'
 import { Cliente, ORIGEM, SENHA, criarCenario, entrarComTotp, motivoPular } from './auxiliar-auth.js'
 
@@ -161,7 +163,7 @@ describe('arquivos (unidade)', () => {
   })
 
   it('em produção a pasta de arquivos precisa ser absoluta', () => {
-    const base = { BETTER_AUTH_SECRET: 'x'.repeat(32), NODE_ENV: 'production' }
+    const base = { BETTER_AUTH_SECRET: 'x'.repeat(32), NODE_ENV: 'production', ...SMTP_OK }
     assert.throws(() => lerConfig({ ...base, ARMAZENAMENTO_DIR: 'tmp/a' }), /ARMAZENAMENTO_DIR/)
     const raiz = process.platform === 'win32' ? 'C:\\netuno\\anexos' : '/srv/netuno/anexos'
     assert.equal(lerConfig({ ...base, ARMAZENAMENTO_DIR: raiz }).ARMAZENAMENTO_DIR, raiz)

@@ -19,6 +19,7 @@
     "admin:criar": "node --env-file-if-exists=.env --import tsx scripts/criar-admin.ts",
     "admin:resgate": "node --env-file-if-exists=.env --import tsx scripts/resgate-admin.ts",
     "pi:definir-proximo": "node --env-file-if-exists=.env --import tsx scripts/definir-proximo-pi.ts",
+    "email:testar": "node --env-file-if-exists=.env --import tsx scripts/testar-email.ts",
     "seed:demo": "node --env-file-if-exists=.env --import tsx scripts/seed-demo.ts"
   },
   "dependencies": {
@@ -26,13 +27,17 @@
     "better-auth": "^1.7.31",
     "fastify": "^5.12.10",
     "kysely": "^0.29.10",
+    "nodemailer": "^11.4.1",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
+    "@types/smtp-server": "^3.5.13",
     "dbmate": "^2.39.0",
+    "smtp-server": "^3.23.5",
     "tsx": "^4.23.16",
     "typescript": "~6.0.2"
   }

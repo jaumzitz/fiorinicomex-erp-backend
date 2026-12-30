@@ -1,15 +1,19 @@
 import { criarApp } from './app.js'
 import { criarAuth } from './auth/auth.js'
-import { emailDescartado, emailEmArquivo } from './auth/email.js'
+import { emailEmArquivo, emailSmtp } from './auth/email.js'
 import { bancoResponde, criarBanco } from './banco/conexao.js'
 import { urlBanco } from './banco/url.js'
-import { lerConfig } from './config.js'
+import { lerConfig, smtpDaConfig } from './config.js'
 
 const config = lerConfig()
 const db = criarBanco({ url: urlBanco({ papel: 'app' }) })
-// Sem SMTP ainda: em desenvolvimento o e-mail vai para arquivo (pasta fora do git);
-// em produção é descartado, sem conteúdo no log.
-const enviarEmail = config.NODE_ENV === 'production' ? emailDescartado : emailEmArquivo(config.EMAIL_DEV_DIR)
+// Produção exige SMTP (lerConfig já falhou se faltar). Em dev: SMTP se configurado; senão arquivo.
+// O log de falha leva só um código genérico, nunca destinatário, link ou resposta do servidor.
+const smtp = smtpDaConfig(config)
+if (config.NODE_ENV === 'production' && !smtp) throw new Error('Configuração inválida: SMTP_HOST')
+const enviarEmail = smtp
+  ? emailSmtp(smtp, (codigo) => console.error(JSON.stringify({ nivel: 'erro', msg: 'falha no envio de e-mail', codigo })))
+  : emailEmArquivo(config.EMAIL_DEV_DIR)
 const auth = criarAuth({ db, config, enviarEmail })
 const app = await criarApp({
   bancoOk: () => bancoResponde(db),

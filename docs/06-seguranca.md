@@ -136,8 +136,8 @@ Feito: Better Auth 1.7.31 com e-mail/senha (12 a 128) e TOTP obrigatório, sem
 auto-cadastro; cookie `__Host-` `SameSite=Strict`; verificação de `Origin` em toda
 escrita; limite por IP e bloqueio progressivo por conta; auditoria dos eventos
 `auth.*` (sem e-mail, senha, token ou código); primeiro admin por
-`npm run admin:criar`; e-mail de recuperação em arquivo (`tmp/emails`) em
-desenvolvimento.
+`npm run admin:criar`; e-mail de recuperação por SMTP com TLS obrigatório (`docs/08`, 4.1; em
+desenvolvimento, arquivo em `tmp/emails` se não houver SMTP).
 
 **Janela de cadastro do TOTP:** a conta nova entra só com a senha e cadastra o
 TOTP no primeiro acesso (o front já faz assim). Até esse momento, quem tiver a
@@ -160,7 +160,7 @@ de **7 dias** (a recuperação de senha dura 1 hora). Depois de definir a senha 
 convidado entra e cadastra o TOTP no primeiro acesso (mesma janela de cadastro
 da seção 2.6). O token só existe no e-mail: nunca em log, resposta ou
 auditoria. Se o envio falhar, a conta fica criada e o convidado pode usar
-"Esqueci minha senha". Em desenvolvimento o e-mail vai para `tmp/emails/`.
+"Esqueci minha senha". Em produção o envio é por SMTP (TLS obrigatório; a falha só gera um código genérico no log, nunca endereço, link ou token); em desenvolvimento, `tmp/emails/` se não houver SMTP configurado.
 
 **Inativar usuário** apaga as sessões na hora, e a API ainda confere `ativo` a
 cada requisição. Recusa (`409`) inativar a si mesmo (`auto_inativacao`) e

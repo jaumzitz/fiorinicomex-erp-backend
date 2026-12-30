@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { criarApp } from '../src/app.js'
 import { criarAuth } from '../src/auth/auth.js'
-import type { EmailParaEnviar } from '../src/auth/email.js'
+import type { EmailParaEnviar, EnviarEmail } from '../src/auth/email.js'
 import { TentativasLogin } from '../src/auth/tentativas.js'
 import { criarUsuarioInterno } from '../src/auth/usuarios.js'
 import { bancoResponde, criarBanco } from '../src/banco/conexao.js'
@@ -23,7 +23,7 @@ let contadorIp = 10
 /** IP único por teste: o limite de tentativas do Better Auth é por IP. */
 export const novoIp = () => `10.20.${Math.floor(contadorIp / 250)}.${(contadorIp++ % 250) + 1}`
 
-export function criarCenario() {
+export function criarCenario(opcoes: { enviarEmail?: EnviarEmail } = {}) {
   if (!/_test$/.test(nomeDoBanco({ teste: true }))) throw new Error('Banco de teste inesperado.')
   executarDbmate('migrate', { teste: true, saida: 'capturar' })
   const db = criarBanco({ url: urlBanco({ papel: 'app', teste: true }), max: 4 })
@@ -36,7 +36,7 @@ export function criarCenario() {
     ORIGENS_PERMITIDAS: [] as string[],
     COOKIE_SEGURO: true,
   }
-  const auth = criarAuth({ db, config, enviarEmail: async (e) => void emails.push(e) })
+  const auth = criarAuth({ db, config, enviarEmail: opcoes.enviarEmail ?? (async (e) => void emails.push(e)) })
   const tentativas = new TentativasLogin()
   return {
     db,
@@ -48,7 +48,7 @@ export function criarCenario() {
       const app = await criarApp({
         bancoOk: () => bancoResponde(db),
         logLevel: 'silent',
-        auth: { db, auth, urlPublica: ORIGEM, origensPermitidas: [], tentativas, enviarEmail: async (e) => void emails.push(e), armazenamentoDir },
+        auth: { db, auth, urlPublica: ORIGEM, origensPermitidas: [], tentativas, enviarEmail: opcoes.enviarEmail ?? (async (e) => void emails.push(e)), armazenamentoDir },
       })
       app.addHook('onClose', () => rm(armazenamentoDir, { recursive: true, force: true }))
       return app

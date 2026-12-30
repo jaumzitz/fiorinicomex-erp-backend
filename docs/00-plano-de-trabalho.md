@@ -83,8 +83,8 @@ Upload e download pela API (`docs/08`, seção 5), logo e ícone.
 
 ## Etapa 5: implantação
 
-**Antes do deploy:** envio de e-mail por SMTP (Google Workspace) para convite e
-recuperação de senha; hoje, fora do desenvolvimento, a mensagem é descartada.
+**Antes do deploy (feito em 2026-12-29):** envio de e-mail por SMTP (Google Workspace) para convite e
+recuperação de senha (`docs/08`, 4.1; a produção não inicia sem SMTP).
 Configuração por variáveis de ambiente, sem link nem token no log.
 
 Depois que o VPS for contratado: `deploy/` (compose, Caddyfile, backup),
