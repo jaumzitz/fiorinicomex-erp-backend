@@ -1,25 +1,30 @@
 #!/usr/bin/env bash
-# Entrega 4, passo 1. Prepara /srv/netuno e gera o .env com segredos aleatórios.
-# Roda como root (sudo), depois das entregas 1 a 3, a partir de deploy/app/.
+# Entrega 4, passo 1. Prepara a pasta de UM ambiente e gera o .env dele com
+# segredos aleatórios (cada ambiente recebe os seus; nunca compartilham). Roda
+# como root (sudo), depois do 06 e do 07, a partir de deploy/app/.
 # Não imprime segredo algum. Idempotente: não sobrescreve um .env existente.
 #
-# Uso: sudo bash 05-preparar-pasta.sh
+# Uso: sudo bash 05-preparar-pasta.sh prod     (pasta /srv/netuno)
+#      sudo bash 05-preparar-pasta.sh dev      (pasta /srv/netuno-dev)
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "Rode como root (sudo)."; exit 1; }
+AMB="${1:-}"
+case "$AMB" in
+  prod) D=/srv/netuno;     MODELO=env.prod.exemplo ;;
+  dev)  D=/srv/netuno-dev; MODELO=env.dev.exemplo ;;
+  *) echo "Uso: $0 prod|dev"; exit 1 ;;
+esac
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RAIZ_DEPLOY="$(dirname "$AQUI")"
-D=/srv/netuno
-
-# O usuário "deploy" (06-criar-usuario-deploy.sh) é o dono da pasta.
 id deploy &>/dev/null || { echo "Rode antes o 06-criar-usuario-deploy.sh."; exit 1; }
 
 install -d -m 755 -o deploy -g deploy "$D" "$D/banco" "$D/front"
 install -d -m 700 -o deploy -g deploy "$D/backups"
-# Anexos: dono = uid 1000 (usuário "node" da imagem da API), só ele acessa.
+# Anexos (e, no dev, e-mails): dono = uid 1000 (usuário "node" da imagem), só ele acessa.
 install -d -m 700 -o 1000 -g 1000 "$D/anexos"
+[[ "$AMB" == dev ]] && install -d -m 700 -o 1000 -g 1000 "$D/emails"
 
 install -m 644 -o deploy -g deploy "$AQUI/compose.yml" "$D/compose.yml"
-install -m 644 -o deploy -g deploy "$RAIZ_DEPLOY/caddy/Caddyfile" "$D/Caddyfile"
+[[ "$AMB" == dev ]] && install -m 644 -o deploy -g deploy "$AQUI/compose.dev.yml" "$D/compose.dev.yml"
 install -m 644 -o deploy -g deploy "$AQUI/banco/10-preparar.sh" "$AQUI/banco/preparar-banco-producao.sql" "$D/banco/"
 install -m 755 -o deploy -g deploy "$AQUI/deploy.sh" "$AQUI/backup-banco.sh" "$D/"
 
@@ -35,11 +40,14 @@ else
       *=@@SEGREDO@@) printf '%s=%s\n' "${linha%%=*}" "$(segredo)" ;;
       *) printf '%s\n' "$linha" ;;
     esac
-  done < "$AQUI/env.exemplo" > "$D/.env"
+  done < "$AQUI/$MODELO" > "$D/.env"
   chown deploy:deploy "$D/.env"; chmod 600 "$D/.env"
-  echo ".env criado (chmod 600)."
+  echo ".env criado em $D (chmod 600)."
 fi
 echo
-echo "Falta, no servidor: editar $D/.env (EMAIL_ACME, SMTP_USUARIO, SMTP_SENHA,"
-echo "SMTP_REMETENTE_ENDERECO) e GUARDAR BETTER_AUTH_SECRET e as senhas num gerenciador"
-echo "de senhas, fora do servidor. Edite com:  sudo -u deploy nano $D/.env"
+if [[ "$AMB" == prod ]]; then
+  echo "Edite $D/.env (SMTP_USUARIO, SMTP_SENHA, SMTP_REMETENTE_ENDERECO) com:  sudo -u deploy nano $D/.env"
+  echo "GUARDE BETTER_AUTH_SECRET e as senhas num gerenciador de senhas, FORA do servidor."
+else
+  echo "O dev não precisa de SMTP. Os segredos dele são só dele; guardar fora do servidor é opcional."
+fi

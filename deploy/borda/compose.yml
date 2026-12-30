@@ -1,0 +1,38 @@
+# Borda: o Caddy único. Vive em /srv/netuno-borda. Cria antes a rede
+# compartilhada com o 07-preparar-borda.sh (docker network create netuno_borda).
+name: netuno-borda
+
+services:
+  caddy:
+    image: caddy:${TAG_CADDY:?defina TAG_CADDY}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMINIO_ERP: ${DOMINIO_ERP:?}
+      DOMINIO_DEV: ${DOMINIO_DEV:?}
+      EMAIL_ACME: ${EMAIL_ACME:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./dev-acesso.caddy:/etc/caddy/dev-acesso.caddy:ro
+      - /srv/netuno/front:/srv/front-prod:ro
+      - /srv/netuno-dev/front:/srv/front-dev:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+    cpus: 0.5
+    networks: [netuno_borda]
+
+networks:
+  netuno_borda:
+    external: true
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}

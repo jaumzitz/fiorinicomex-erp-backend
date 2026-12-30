@@ -1,0 +1,37 @@
+# Acréscimos só do ambiente de DESENVOLVIMENTO (o .env dele traz
+# COMPOSE_FILE=compose.yml:compose.dev.yml). Dados de demonstração, nunca reais.
+services:
+  api:
+    environment:
+      # Fora de "production": a API não exige SMTP e GRAVA os e-mails em arquivo
+      # (convite e redefinição) em vez de enviar. Nenhum e-mail real sai do dev.
+      # Os arquivos ficam em /srv/netuno-dev/emails (leia com sudo).
+      NODE_ENV: development
+      EMAIL_DEV_DIR: /srv/netuno/emails
+      SMTP_HOST: ""
+      SMTP_PORT: ""
+      SMTP_USUARIO: ""
+      SMTP_SENHA: ""
+      SMTP_REMETENTE_NOME: ""
+      SMTP_REMETENTE_ENDERECO: ""
+    volumes:
+      - ./emails:/srv/netuno/emails
+
+  ferramentas:
+    # Usa a rede do próprio Postgres: para o script o banco é "localhost", o que
+    # o `seed:demo` exige (ele recusa banco remoto). Só no dev, e só se o banco
+    # termina em _dev. Se esta forma não funcionar, ver LEIA-ME (seção dados de demonstração).
+    network_mode: "service:postgres"
+    networks: !reset []
+    environment:
+      NODE_ENV: development
+      EMAIL_DEV_DIR: /srv/netuno/emails
+      DB_HOST: localhost
+      SMTP_HOST: ""
+      SMTP_PORT: ""
+      SMTP_USUARIO: ""
+      SMTP_SENHA: ""
+      SMTP_REMETENTE_NOME: ""
+      SMTP_REMETENTE_ENDERECO: ""
+    volumes:
+      - ./emails:/srv/netuno/emails

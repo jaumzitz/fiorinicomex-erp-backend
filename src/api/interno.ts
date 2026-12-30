@@ -7,6 +7,7 @@ import type { Kysely } from 'kysely'
 import type { Armazenamento } from '../armazenamento/disco.js'
 import type { Banco } from '../banco/conexao.js'
 import { rotasAnexos } from './anexos.js'
+import { rotasAuditoriaProcesso } from './auditoria-processo.js'
 import { LIMITE_ANEXO_BYTES } from './arquivos.js'
 import { rotasConfiguracaoAnexos } from './configuracao-anexos.js'
 import { rotasConfiguracoes } from './configuracoes.js'
@@ -27,6 +28,7 @@ export async function registrarRotasInternas(
     async (interno) => {
       rotasProcessos(interno, db)
       rotasNumerario(interno, db)
+      rotasAuditoriaProcesso(interno, db)
       rotasEmpresas(interno, db)
       rotasTributos(interno, db)
       rotasUsuarios(interno, db, usuarios)

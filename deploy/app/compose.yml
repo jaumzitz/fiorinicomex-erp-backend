@@ -1,6 +1,9 @@
-# Netuno ERP em produção. Vive em /srv/netuno/ no servidor, junto de .env,
-# Caddyfile e banco/. Só o Caddy publica portas (o Docker contorna o ufw).
-name: netuno
+# Netuno ERP: UM ambiente (produção ou desenvolvimento). O mesmo arquivo serve aos
+# dois; o que muda vem do .env de cada pasta (/srv/netuno e /srv/netuno-dev):
+# COMPOSE_PROJECT_NAME, AMBIENTE, nomes, limites. Cada ambiente tem o seu próprio
+# Postgres, volume, anexos e segredos. Este arquivo NÃO publica porta alguma:
+# quem recebe a internet é a borda (deploy/borda), que fala com a API pela rede
+# compartilhada "netuno_borda".
 
 x-comum: &comum
   restart: unless-stopped
@@ -18,7 +21,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_SENHA:?}
-      DB_NOME: ${DB_NOME:-netuno}
+      DB_NOME: ${DB_NOME:?}
       NETUNO_MIGRADOR_SENHA: ${NETUNO_MIGRADOR_SENHA:?}
       NETUNO_APP_SENHA: ${NETUNO_APP_SENHA:?}
       NETUNO_PORTAL_SENHA: ${NETUNO_PORTAL_SENHA:?}
@@ -27,15 +30,15 @@ services:
     command:
       - postgres
       - -c
-      - shared_buffers=1GB
+      - shared_buffers=${PG_SHARED_BUFFERS:-1GB}
       - -c
-      - effective_cache_size=3GB
+      - effective_cache_size=${PG_CACHE:-3GB}
       - -c
-      - work_mem=16MB
+      - work_mem=${PG_WORK_MEM:-16MB}
       - -c
-      - maintenance_work_mem=256MB
+      - maintenance_work_mem=${PG_MAINT_MEM:-256MB}
       - -c
-      - max_connections=50
+      - max_connections=${PG_MAX_CONEXOES:-50}
       - -c
       - password_encryption=scram-sha-256
       - -c
@@ -43,13 +46,13 @@ services:
       - -c
       - timezone=America/Sao_Paulo
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d $${DB_NOME:-netuno}"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d $${DB_NOME}"]
       interval: 10s
       timeout: 5s
       retries: 6
       start_period: 20s
-    mem_limit: 2g
-    cpus: 1.5
+    mem_limit: ${LIM_PG_MEM:-2g}
+    cpus: ${LIM_PG_CPUS:-1.5}
     networks: [fundo]
     # Sem "ports:": o banco nunca sai da rede interna.
 
@@ -72,7 +75,7 @@ services:
       ARMAZENAMENTO_DIR: /srv/netuno/anexos
       DB_HOST: postgres
       DB_PORT: "5432"
-      DB_NOME: ${DB_NOME:-netuno}
+      DB_NOME: ${DB_NOME:?}
       DB_SSLMODE: disable   # rede interna do Docker, mesma máquina
       NETUNO_APP_SENHA: ${NETUNO_APP_SENHA:?}
       NETUNO_PORTAL_SENHA: ${NETUNO_PORTAL_SENHA:?}
@@ -84,7 +87,8 @@ services:
       SMTP_REMETENTE_ENDERECO: ${SMTP_REMETENTE_ENDERECO:-}
       TZ: America/Sao_Paulo
     volumes:
-      - /srv/netuno/anexos:/srv/netuno/anexos
+      # Pasta de anexos própria deste ambiente (relativa à pasta do compose).
+      - ./anexos:/srv/netuno/anexos
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: [ALL]
@@ -94,37 +98,16 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
-    mem_limit: 1g
-    cpus: 1.0
-    networks: [fundo, web]   # web: saída para o SMTP e acesso do Caddy
-
-  caddy:
-    <<: *comum
-    image: caddy:${TAG_CADDY:?defina TAG_CADDY}
-    depends_on:
-      api:
-        condition: service_healthy
-    ports:
-      - "80:80"
-      - "443:443"
-    environment:
-      DOMINIO_ERP: ${DOMINIO_ERP:?}
-      EMAIL_ACME: ${EMAIL_ACME:?}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - /srv/netuno/front:/srv/front:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    read_only: true
-    tmpfs: ["/tmp"]
-    cap_drop: [ALL]
-    cap_add: [NET_BIND_SERVICE]
-    mem_limit: 256m
-    cpus: 0.5
-    networks: [web]
+    mem_limit: ${LIM_API_MEM:-1g}
+    cpus: ${LIM_API_CPUS:-1.0}
+    networks:
+      fundo: {}
+      borda:
+        # Nome pelo qual o Caddy encontra esta API: api-prod ou api-dev.
+        aliases: ["api-${AMBIENTE:?}"]
 
   # Tarefas administrativas sob demanda (não sobe com "up"):
-  #   docker compose run --rm ferramentas npm run db:migrate
+  #   docker compose --profile ferramentas run --rm ferramentas npm run db:migrate
   ferramentas:
     image: ${IMAGEM_API:?}:${TAG_API:?}-ferramentas
     profiles: ["ferramentas"]
@@ -137,16 +120,16 @@ services:
       HOST: 127.0.0.1
       NETUNO_MIGRADOR_SENHA: ${NETUNO_MIGRADOR_SENHA:?}
     volumes:
-      - /srv/netuno/anexos:/srv/netuno/anexos
+      - ./anexos:/srv/netuno/anexos
     mem_limit: 512m
     networks: [fundo]
 
 networks:
   fundo:
     internal: true   # sem acesso à internet: postgres e ferramentas
-  web: {}
+  borda:
+    external: true
+    name: netuno_borda
 
 volumes:
   pgdados: {}
-  caddy_data: {}
-  caddy_config: {}

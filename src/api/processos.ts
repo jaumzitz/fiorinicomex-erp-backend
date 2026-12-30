@@ -334,6 +334,7 @@ async function atualizarProcesso(db: Leitor, ator: Ator, processoId: string, pat
         acao: 'processo.atualizado',
         entidade: 'processos',
         entidadeId: processoId,
+        processoId,
         antes: Object.fromEntries(sensiveis.map((c) => [c, mudou.antes[c] ?? null])),
         depois: Object.fromEntries(sensiveis.map((c) => [c, mudou.depois[c] ?? null])),
       })
@@ -393,6 +394,7 @@ export function rotasProcessos(app: FastifyInstance, db: Kysely<Banco>): void {
         acao: 'processo.criado',
         entidade: 'processos',
         entidadeId: novo.id,
+        processoId: novo.id,
         depois: { numero: novo.numero, clienteId: dados.clienteId },
       })
       return carregarProcesso(trx, novo.id)
@@ -419,6 +421,7 @@ export function rotasProcessos(app: FastifyInstance, db: Kysely<Banco>): void {
         acao: 'processo.status_alterado',
         entidade: 'processos',
         entidadeId: atual.id,
+        processoId: atual.id,
         antes: { status: atual.status },
         depois: { status },
       })
@@ -530,6 +533,7 @@ export function rotasProcessos(app: FastifyInstance, db: Kysely<Banco>): void {
           acao: 'comentario.visibilidade_alterada',
           entidade: 'comentarios',
           entidadeId: criado.id,
+          processoId,
           depois: { processoId, visivelNoPortal: true },
         })
       }
@@ -557,6 +561,7 @@ export function rotasProcessos(app: FastifyInstance, db: Kysely<Banco>): void {
           acao: 'comentario.visibilidade_alterada',
           entidade: 'comentarios',
           entidadeId: comentarioId,
+          processoId,
           antes: { processoId, visivelNoPortal: atual.visivelNoPortal },
           depois: { processoId, visivelNoPortal: mudou.depois.visivelNoPortal },
         })

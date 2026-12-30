@@ -30,6 +30,7 @@ Só crie registros **novos**; não altere o WordPress, o `www`, o `@` nem os MX.
 | Tipo | Nome | Valor |
 |---|---|---|
 | A | `netuno` | IP do VPS |
+| A | `dev.netuno` | IP do VPS (ambiente de desenvolvimento) |
 | A | `portal` | IP do VPS (pode criar já; o portal vem depois) |
 | AAAA | `netuno` / `portal` | só se o VPS tiver IPv6 e o `ufw`/Caddy atenderem nele |
 | CAA | `@` (opcional) | `0 issue "letsencrypt.org"` |
@@ -45,7 +46,7 @@ certificado falha e o Let's Encrypt limita as tentativas.
 
 ## 3. HTTPS e headers (Caddy)
 
-Arquivo: [`../caddy/Caddyfile`](../caddy/Caddyfile). O compose (entrega 4) o
+Arquivo: [`../borda/Caddyfile`](../borda/Caddyfile). A borda (entrega 4) o
 monta e passa `DOMINIO_ERP` e `EMAIL_ACME`.
 
 - Certificado Let's Encrypt automático, HTTP→HTTPS, TLS 1.2+.
@@ -53,7 +54,7 @@ monta e passa `DOMINIO_ERP` e `EMAIL_ACME`.
   `Permissions-Policy` mínimo, `Referrer-Policy`. A API não envia HSTS.
 - Log de acesso **sem** o parâmetro `token` e sem cookies.
 - Corpo de requisição até 26 MB (anexo é 25 MB).
-- `/api/*` vai para `api:3000` na rede do Docker; o resto é o build do front.
+- `/api/*` vai para `api-prod:3000` ou `api-dev:3000` (rede `netuno_borda`); o resto é o build do front. O dev tem usuário e senha no Caddy e `noindex`.
 
 Na primeira subida use o ambiente de homologação do Let's Encrypt (linha
 `acme_ca` comentada no Caddyfile) e só depois o real.

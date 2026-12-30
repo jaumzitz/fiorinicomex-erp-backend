@@ -75,6 +75,7 @@ async function gravarRascunho(
     acao: 'numerario.gravado',
     entidade: 'processos',
     entidadeId: processoId,
+    processoId,
     depois: dados,
   })
   return { criado: !existente }
@@ -108,7 +109,7 @@ export function rotasNumerario(app: FastifyInstance, db: Kysely<Banco>): void {
       await exigirProcesso(trx, processoId)
       const depois = await escrita(trx, processoId)
       if (depois) {
-        await auditar(trx, ator, { acao: nome, entidade: 'processos', entidadeId: processoId, depois })
+        await auditar(trx, ator, { acao: nome, entidade: 'processos', entidadeId: processoId, processoId, depois })
         await tocarProcesso(trx, processoId)
       }
       return carregarProcesso(trx, processoId)

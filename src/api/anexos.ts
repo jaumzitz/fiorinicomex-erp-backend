@@ -99,6 +99,7 @@ export function rotasAnexos(app: FastifyInstance, db: Kysely<Banco>, armazenamen
             acao: 'anexo.enviado',
             entidade: 'anexos',
             entidadeId: anexoId,
+            processoId,
             depois: { processoId, tipoMime: recebido.tipo.mime, tamanhoBytes: recebido.tamanho },
           })
           await armazenamento.promover(recebido.temporario, caminho)
@@ -151,6 +152,7 @@ export function rotasAnexos(app: FastifyInstance, db: Kysely<Banco>, armazenamen
             acao: 'anexo.visibilidade_alterada',
             entidade: 'anexos',
             entidadeId: anexoId,
+            processoId,
             antes: { processoId, visivelNoPortal: atual.visivelNoPortal },
             depois: { processoId, visivelNoPortal: mudou.depois.visivelNoPortal },
           })
@@ -176,6 +178,7 @@ export function rotasAnexos(app: FastifyInstance, db: Kysely<Banco>, armazenamen
         acao: 'anexo.excluido',
         entidade: 'anexos',
         entidadeId: anexoId,
+        processoId,
         antes: { processoId, tipoMime: atual.tipoMime, tamanhoBytes: Number(atual.tamanhoBytes) },
       })
     })

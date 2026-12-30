@@ -26,6 +26,8 @@ export interface Registro {
   /** Nome da tabela principal, p. ex. `processos`. */
   entidade: string
   entidadeId?: string
+  /** PI a que o evento pertence (docs/07, seção 2.9). */
+  processoId?: string
   antes?: Record<string, unknown>
   depois?: Record<string, unknown>
 }
@@ -37,6 +39,7 @@ export function auditar(db: Kysely<Banco>, ator: Ator, r: Registro): Promise<voi
     acao: r.acao,
     entidade: r.entidade,
     entidadeId: r.entidadeId ?? null,
+    processoId: r.processoId ?? null,
     valorAnterior: r.antes ?? null,
     valorNovo: r.depois ?? null,
     ip: ator.ip,

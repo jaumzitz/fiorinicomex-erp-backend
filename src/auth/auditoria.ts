@@ -25,6 +25,8 @@ export interface EventoAuditoria {
   acao: string
   entidade: string
   entidadeId?: string | null
+  /** PI a que o evento pertence (próprio PI ou entidade filha); aparece na tela de logs do PI. */
+  processoId?: string | null
   /** Nunca segredo, token, código, senha ou e-mail. */
   valorAnterior?: Record<string, unknown> | null
   valorNovo?: Record<string, unknown> | null
@@ -40,6 +42,7 @@ export async function registrarAuditoria(db: Kysely<Banco>, e: EventoAuditoria):
       acao: e.acao,
       entidade: e.entidade,
       entidadeId: e.entidadeId ?? null,
+      processoId: e.processoId ?? null,
       valorAnterior: e.valorAnterior ? JSON.stringify(e.valorAnterior) : null,
       valorNovo: e.valorNovo ? JSON.stringify(e.valorNovo) : null,
       ipTruncado: truncarIp(e.ip),

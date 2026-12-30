@@ -34,16 +34,26 @@ fica só no `.env` do servidor).
 
 ## 2. Arquitetura
 
-Tudo em Docker Compose, num único host:
+Tudo em Docker Compose, num único host, com **dois ambientes isolados** (decidido em
+2026-12-29): desenvolvimento (branch `develop`) e produção (branch `main`), sem custo extra.
+Um Caddy único, a "borda", recebe a internet e roteia por nome de domínio.
 
 ```
-Internet ── 443 ──> Caddy (HTTPS automático, headers, arquivos estáticos)
-                     ├─ netuno.fiorinicomex.com.br  → ERP (build do Vite) + /api → api
-                     └─ portal.fiorinicomex.com.br  → portal (build) + /api/portal, /api/link → api
-                    api (Node + TypeScript) ──> postgres   (rede interna, sem porta publicada)
-                                             └─> /srv/netuno/anexos (volume)
-                    tarefas (cron): backup, limpeza de OTP, retenção
+Internet ── 80/443 ──> Caddy "borda" (/srv/netuno-borda): HTTPS automático, headers, front estático
+   ├─ netuno.fiorinicomex.com.br      → produção (/srv/netuno):     front + /api → api-prod
+   ├─ dev.netuno.fiorinicomex.com.br  → desenvolvimento (/srv/netuno-dev): senha do Caddy,
+   │                                     noindex; front + /api → api-dev
+   └─ portal.fiorinicomex.com.br      → (futuro) portal
+
+Cada ambiente (projeto Compose próprio): api ──> postgres (rede interna sem saída, sem
+porta publicada, volume próprio) e anexos próprios (./anexos). A API também entra na
+rede compartilhada "netuno_borda" (apelido api-prod ou api-dev) para o Caddy e para o SMTP.
+Segredos, banco e anexos NÃO são compartilhados entre ambientes.
 ```
+
+O dev usa `NODE_ENV=development` (sem SMTP: os e-mails são gravados em arquivo, nada sai a
+terceiros), banco `netuno_dev` com dados de demonstração e limites menores de CPU e memória
+(produção tem prioridade). Detalhes e passo a passo: `deploy/app/LEIA-ME.md`.
 
 | Peça | Escolha | Observação |
 |---|---|---|
@@ -205,7 +215,7 @@ portas fora de 587/465, `SMTP_MODO_TLS` (`starttls` ou `implicito`).
 
 **Decidido em 2026-12-29:** sem restrição de acesso por IP ou VPN por ora; a
 defesa é senha + TOTP, limite de tentativas, `fail2ban` e firewall. Passos em
-`deploy/rede/LEIA-ME.md`; Caddyfile em `deploy/caddy/`.
+`deploy/rede/LEIA-ME.md`; Caddyfile em `deploy/borda/`.
 
 - Conta Hostinger com **2FA** (ela controla servidor e DNS).
 - SSH só por chave, sem login de root, usuário próprio de deploy.
@@ -258,21 +268,28 @@ criptografada (restic) na Magalu Cloud, no Brasil (cerca de R$ 2 a 10/mês).
 
 ## 9. Deploy
 
-GitHub Actions: type-check, lint e build → imagens no GHCR → por SSH no VPS:
-backup, migração, `docker compose up -d`, teste de saúde. Voltar atrás =
-subir a tag anterior (migrações precisam ser compatíveis com a versão
-anterior). Implementado em `deploy/app/` (Dockerfile na raiz, `compose.yml`, `deploy.sh`,
-workflow `.github/workflows/deploy.yml`, hoje só por disparo manual); passo a
-passo em `deploy/app/LEIA-ME.md`. Falta o `lint` do back-end (não existe script).
+**Publicação por branch** (decidido em 2026-12-29): push na `develop` → ambiente de
+desenvolvimento; push na `main` (merge da `develop`) → produção. GitHub Actions
+(`.github/workflows/deploy.yml`): `typecheck`, `npm audit` e `npm test` (com um Postgres 19
+descartável no próprio job) → imagens no GHCR com tag = SHA do commit → por SSH no VPS, com
+GitHub Environments (`development`, `production`) e segredos separados; produção pode exigir
+aprovação manual. No servidor, `deploy.sh` de cada ambiente faz: backup (produção), migração,
+`docker compose up`, teste de saúde, e volta sozinho à tag anterior se falhar; `deploy.sh --voltar`
+volta à mão (as migrações precisam ser compatíveis com a versão anterior).
 
-Desenvolvimento local: PostgreSQL 19 instalado no Windows, sem Docker.
-Este repositório é o do back-end; o compose, o Caddyfile e os scripts ficam em
-`deploy/`.
+O disparo automático fica **desligado** até o primeiro deploy manual dar certo: liga-se criando a
+variável de repositório `DEPLOY_AUTOMATICO=true`. Passo a passo em `deploy/app/LEIA-ME.md`.
+Falta o `lint` do back-end (não existe script).
+
+Desenvolvimento local: PostgreSQL 19 instalado no Windows, sem Docker. Este repositório é o do
+back-end; compose, Caddyfile e scripts ficam em `deploy/` (`app/` por ambiente, `borda/` o Caddy,
+`linux/`, `docker/`, `rede/`).
 
 ## 10. DNS (Hostinger)
 
-- Registros **A** (e AAAA, se usar IPv6) de `netuno` e `portal` para o IP do
-  VPS.
+- Registros **A** (e AAAA, se usar IPv6) de `netuno`, `dev.netuno` e `portal` para o IP do
+  VPS (o `dev.netuno` é criado por você no painel; o certificado sai pelo mesmo Caddy).
+  O dev responde atrás de usuário e senha e com `noindex`.
 - E-mail: conferir SPF, DKIM e DMARC do Google Workspace. Não mexer nos MX.
 - Conferir no primeiro dia se o VPS consegue sair pela porta 587.
   O teste é `npm run email:testar -- endereco@exemplo.com.br` (ver seção 4.1).
@@ -280,7 +297,8 @@ Este repositório é o do back-end; o compose, o Caddyfile e os scripts ficam em
 ## 11. Ordem de execução
 
 1. Revisar este plano e contratar o VPS.
-2. Provisionar e endurecer o servidor, DNS, Caddy, `pg_dump` local.
+2. Provisionar e endurecer o servidor, DNS (`netuno` e `dev.netuno`), borda, os dois ambientes
+   (primeiro o dev; produção só depois de o dev rodar bem), `pg_dump` local.
 3. Banco: ajustar e aplicar as migrações.
 4. API com autenticação real; trocar o provedor mock no front.
 5. CRUD na API e migração dos Contexts.

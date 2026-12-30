@@ -1,0 +1,104 @@
+# Caddy do Netuno ERP: a "borda". Um só Caddy atende os dois ambientes, por
+# nome de domínio, e é o ÚNICO a publicar as portas 80 e 443. Fica numa pasta
+# própria (/srv/netuno-borda), separado de produção e de desenvolvimento, para
+# um deploy de dev nunca mexer no que atende a produção.
+#
+# Variáveis (do .env da borda): DOMINIO_ERP, DOMINIO_DEV, EMAIL_ACME.
+# Cada API entra na rede "netuno_borda" com um apelido: api-prod e api-dev.
+# O portal (portal.fiorinicomex.com.br) ainda não existe: bloco comentado no fim.
+
+{
+	email {$EMAIL_ACME}
+	# Para o primeiro teste use a homologação do Let's Encrypt (não gasta o limite
+	# de certificados reais); depois apague a linha e reinicie o Caddy.
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+(seguranca) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+}
+
+# Log de acesso sem o parâmetro token e sem cookies (convite e redefinição de
+# senha levam ?token= na URL). Vai para stdout; o Docker faz a rotação.
+(log_seguro) {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>uri query {
+				delete token
+			}
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+			request>headers>Set-Cookie delete
+			resp_headers>Set-Cookie delete
+		}
+	}
+}
+
+# Parte comum dos dois ambientes. Argumentos: {args[0]} = API, {args[1]} = pasta do front.
+(app) {
+	import seguranca
+	import log_seguro
+	encode zstd gzip
+
+	header {
+		# CSP fechada. Validar contra o build real do front (estilo inline, fontes).
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	# 25 MB é o limite de anexo da API.
+	request_body {
+		max_size 26MB
+	}
+
+	handle /api/* {
+		reverse_proxy {args[0]}:3000
+	}
+
+	handle {
+		root * {args[1]}
+		@hash path /assets/*
+		header @hash Cache-Control "public, max-age=31536000, immutable"
+		@index path / /index.html
+		header @index Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# PRODUÇÃO (branch main)
+{$DOMINIO_ERP} {
+	import app api-prod /srv/front-prod
+}
+
+# DESENVOLVIMENTO (branch develop): dados de demonstração, nunca dados reais.
+# Protegido por senha do Caddy (arquivo dev-acesso.caddy, criado por
+# definir-senha-dev.sh; enquanto não existe senha, responde 503) e fora dos
+# buscadores.
+{$DOMINIO_DEV} {
+	header X-Robots-Tag "noindex, nofollow, noarchive"
+	handle /robots.txt {
+		respond "User-agent: *
+Disallow: /
+" 200
+	}
+
+	import /etc/caddy/dev-acesso.caddy
+	import app api-dev /srv/front-dev
+}
+
+# Portal do cliente (fora do escopo por enquanto): domínio separado, para isolar
+# cookies e CSP, com Referrer-Policy: no-referrer por causa do token do link.
+# portal.fiorinicomex.com.br {
+# 	...
+# }
+
+# Acesso pelo IP ou por nome desconhecido: sem site e sem certificado.

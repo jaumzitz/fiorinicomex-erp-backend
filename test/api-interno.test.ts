@@ -115,6 +115,7 @@ describe('API interna (banco de teste)', { skip: motivoPular }, () => {
       ['PUT', '/processos/00000000-0000-4000-8000-000000000000/numerario'],
       ['POST', '/processos/00000000-0000-4000-8000-000000000000/numerario/liberar'],
       ['POST', '/processos/00000000-0000-4000-8000-000000000000/comentarios'],
+      ['GET', '/processos/00000000-0000-4000-8000-000000000000/auditoria'],
       ['GET', '/empresas'],
       ['POST', '/empresas'],
       ['POST', '/empresas/00000000-0000-4000-8000-000000000000/inativar'],
@@ -837,6 +838,145 @@ describe('API interna (banco de teste)', { skip: motivoPular }, () => {
       // exportador inexistente na mesma requisição que mudaria o navio: nada muda.
       await recusa('PATCH', `/processos/${novo.id}`, { navio: 'MUDOU', exportadorId: clienteId }, 422, 'validacao', 'exportadorId')
       assert.ok(!('navio' in (await ok('GET', `/processos/${novo.id}`))))
+    })
+  })
+
+  describe('GET /processos/{id}/auditoria', () => {
+    const novoPi = async () => (await ok('POST', '/processos', { clienteId, modal: 'maritimo' }, 201)).id as string
+
+    /** PI com várias operações: criação, status, patch auditado, comentário visível, numerário. */
+    async function piComHistorico() {
+      const pi = await novoPi()
+      await ok('POST', `/processos/${pi}/status`, { status: 'em_andamento' })
+      await ok('PATCH', `/processos/${pi}`, { numeroDi: '24/1234567-8' })
+      const c = await ok('POST', `/processos/${pi}/comentarios`, { texto: 'SEGREDO-DO-COMENTARIO', visivelNoPortal: true }, 201)
+      await ok('PATCH', `/processos/${pi}/comentarios/${c.comentarios[0].id}`, { visivelNoPortal: false })
+      await ok('PUT', `/processos/${pi}/numerario`, { invoice: 'INV-1', cotacaoMoeda: 5.1, tributos: [{ descricao: 'II', valor: 100 }] }, 201)
+      return pi
+    }
+
+    it('lista os eventos do PI do mais recente ao mais antigo, com autor e mudanças', async () => {
+      const pi = await piComHistorico()
+      const r = await chamar(admin, 'GET', `/processos/${pi}/auditoria`)
+      assert.equal(r.status, 200)
+      assert.deepEqual(
+        r.corpo.itens.map((i: { acao: string }) => i.acao),
+        [
+          'numerario.gravado',
+          'comentario.visibilidade_alterada',
+          'comentario.visibilidade_alterada',
+          'processo.atualizado',
+          'processo.status_alterado',
+          'processo.criado',
+        ],
+      )
+      const instantes = r.corpo.itens.map((i: { criadoEm: string }) => i.criadoEm)
+      assert.deepEqual([...instantes].sort().reverse(), instantes)
+      assert.match(instantes[0], /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+      const status = r.corpo.itens.find((i: { acao: string }) => i.acao === 'processo.status_alterado')
+      assert.deepEqual(status.autor, { id: adminId, nome: 'Pessoa de Teste', papel: 'admin' })
+      assert.equal(status.entidade, 'processos')
+      assert.equal(status.entidadeId, pi)
+      assert.deepEqual(status.mudancas, [{ campo: 'status', antes: 'rascunho', depois: 'em_andamento' }])
+      const comentario = r.corpo.itens.filter((i: { acao: string }) => i.acao.startsWith('comentario.'))
+      assert.ok(comentario.every((i: { entidade: string }) => i.entidade === 'comentarios'))
+      assert.deepEqual(comentario[0].mudancas, [{ campo: 'visivelNoPortal', antes: true, depois: false }])
+      assert.equal(r.corpo.proximoCursor, null)
+    })
+
+    it('só traz eventos do PI pedido (isolamento) e responde com no-store', async () => {
+      const a = await piComHistorico()
+      const b = await novoPi()
+      const doB = await ok<{ itens: { entidadeId: string }[] }>('GET', `/processos/${b}/auditoria`)
+      assert.equal(doB.itens.length, 1)
+      assert.equal(doB.itens[0]!.entidadeId, b)
+      const doA = await ok<{ itens: { id: string }[] }>('GET', `/processos/${a}/auditoria`)
+      assert.equal(doA.itens.length, 6)
+      const r = await admin.requisitar('GET', `${BASE}/processos/${a}/auditoria`)
+      assert.equal(r.headers['cache-control'], 'no-store')
+    })
+
+    it('filtra por ação e por período', async () => {
+      const pi = await piComHistorico()
+      const f = await ok<{ itens: { acao: string }[] }>('GET', `/processos/${pi}/auditoria?acao=comentario.visibilidade_alterada`)
+      assert.equal(f.itens.length, 2)
+      const dia = hoje()
+      assert.equal((await ok<{ itens: unknown[] }>('GET', `/processos/${pi}/auditoria?de=${dia}&ate=${dia}`)).itens.length, 6)
+      assert.equal((await ok<{ itens: unknown[] }>('GET', `/processos/${pi}/auditoria?ate=2000-01-01`)).itens.length, 0)
+      assert.equal((await ok<{ itens: unknown[] }>('GET', `/processos/${pi}/auditoria?acao=nao.existe`)).itens.length, 0)
+    })
+
+    it('pagina por cursor sem repetir nem perder itens', async () => {
+      const pi = await piComHistorico()
+      const todos = await ok<{ itens: { id: string }[] }>('GET', `/processos/${pi}/auditoria`)
+      const vistos: string[] = []
+      let cursor: string | null = null
+      let paginas = 0
+      do {
+        const p: { itens: { id: string }[]; proximoCursor: string | null } = await ok(
+          'GET',
+          `/processos/${pi}/auditoria?limite=4${cursor ? `&cursor=${cursor}` : ''}`,
+        )
+        vistos.push(...p.itens.map((i) => i.id))
+        cursor = p.proximoCursor
+        paginas++
+      } while (cursor)
+      assert.equal(paginas, 2)
+      assert.deepEqual(vistos, todos.itens.map((i) => i.id))
+    })
+
+    it('recusa parâmetro desconhecido, limite fora da faixa, data e cursor inválidos', async () => {
+      const pi = await novoPi()
+      await recusa('GET', `/processos/${pi}/auditoria?usuarioId=x`, undefined, 422, 'validacao', 'usuarioId')
+      await recusa('GET', `/processos/${pi}/auditoria?limite=101`, undefined, 422, 'validacao', 'limite')
+      await recusa('GET', `/processos/${pi}/auditoria?limite=0`, undefined, 422, 'validacao', 'limite')
+      await recusa('GET', `/processos/${pi}/auditoria?de=ontem`, undefined, 422, 'validacao', 'de')
+      await recusa('GET', `/processos/${pi}/auditoria?de=2026-02-02&ate=2026-01-01`, undefined, 422, 'validacao', 'ate')
+      await recusa('GET', `/processos/${pi}/auditoria?acao='%20or%201=1`, undefined, 422, 'validacao', 'acao')
+      await recusa('GET', `/processos/${pi}/auditoria?cursor=${'a'.repeat(30)}`, undefined, 422, 'validacao', 'cursor')
+    })
+
+    it('PI inexistente: 404; id malformado: 400', async () => {
+      await recusa('GET', `/processos/${crypto.randomUUID()}/auditoria`, undefined, 404, 'nao_encontrado')
+      await recusa('GET', '/processos/nao-e-uuid/auditoria', undefined, 400, 'requisicao_invalida')
+    })
+
+    it('desenvolvedor também lê', async () => {
+      const pi = await novoPi()
+      const r = await ok<{ itens: unknown[] }>('GET', `/processos/${pi}/auditoria`, undefined, 200, dev)
+      assert.equal(r.itens.length, 1)
+    })
+
+    it('não expõe texto de comentário, e-mail, IP nem campos internos', async () => {
+      const pi = await piComHistorico()
+      const bruto = (await admin.requisitar('GET', `${BASE}/processos/${pi}/auditoria`)).body
+      for (const proibido of ['SEGREDO-DO-COMENTARIO', '@exemplo.com.br', 'ipTruncado', 'ip_truncado', 'password', 'senha', 'token', 'totp', 'processoId', 'usuarioId', 'grupo']) {
+        assert.ok(!bruto.toLowerCase().includes(proibido.toLowerCase()), `vazou: ${proibido}`)
+      }
+      const chaves = Object.keys(JSON.parse(bruto).itens[0]).sort()
+      assert.deepEqual(chaves, ['acao', 'autor', 'criadoEm', 'entidade', 'entidadeId', 'id', 'mudancas'])
+    })
+
+    it('filtra chave sensível gravada por engano e mostra autor inativo', async () => {
+      const pi = await novoPi()
+      const { id: outro } = await cenario.criarUsuario('admin')
+      await cenario.db
+        .insertInto('auditoria')
+        .values({
+          usuarioId: outro,
+          grupo: 'admin',
+          acao: 'processo.atualizado',
+          entidade: 'processos',
+          entidadeId: pi,
+          processoId: pi,
+          valorAnterior: JSON.stringify({ numeroDi: 'a', senhaX: 'x1', email: 'a@b.c' }),
+          valorNovo: JSON.stringify({ numeroDi: 'b', senhaX: 'x2', email: 'd@e.f' }),
+        })
+        .execute()
+      await sql`update usuarios set ativo = false where id = ${outro}`.execute(cenario.db)
+      const r = await ok<{ itens: { acao: string; autor: { id: string } | null; mudancas: unknown[] }[] }>('GET', `/processos/${pi}/auditoria`)
+      const item = r.itens.find((i) => i.autor?.id === outro)!
+      assert.deepEqual(item.mudancas, [{ campo: 'numeroDi', antes: 'a', depois: 'b' }])
     })
   })
 })

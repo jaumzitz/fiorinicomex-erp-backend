@@ -46,6 +46,7 @@ export interface Banco {
     acao: string
     entidade: string
     entidadeId: string | null
+    processoId: string | null
     valorAnterior: Json
     valorNovo: Json
     ipTruncado: string | null

@@ -1,16 +1,27 @@
-# Publica a API: build das imagens no GHCR e deploy por SSH.
-# Só roda por disparo manual (Actions > Deploy > Run workflow). Nada acontece
-# sozinho num push. Habilite o disparo automático só depois de o primeiro
-# deploy manual dar certo.
+# Publicação por branch:
+#   push na develop -> testa, monta as imagens e publica no ambiente de DESENVOLVIMENTO
+#   push na main    -> o mesmo, no ambiente de PRODUÇÃO (pede aprovação, se configurada)
 #
-# Segredos do repositório (Settings > Secrets and variables > Actions):
-#   VPS_HOST         IP ou nome do servidor
-#   VPS_SSH_KEY      chave PRIVADA do usuário "deploy" (exclusiva para isso)
-#   VPS_KNOWN_HOSTS  saída de `ssh-keyscan -t ed25519 IP` conferida por você
-name: Deploy
+# O disparo AUTOMÁTICO fica DESLIGADO até você criar a variável de repositório
+# DEPLOY_AUTOMATICO = true (Settings > Secrets and variables > Actions > Variables).
+# Sem ela, push não publica nada; o botão "Run workflow" continua funcionando.
+# Passo a passo em deploy/app/LEIA-ME.md.
+#
+# Cada ambiente (GitHub "Environments": development e production) tem os seus
+# segredos: VPS_HOST, VPS_SSH_KEY (chave privada do usuário deploy, exclusiva) e
+# VPS_KNOWN_HOSTS (saída de `ssh-keyscan -t ed25519 IP`, conferida por você).
+name: Publicar
 
 on:
+  push:
+    branches: [develop, main]
   workflow_dispatch:
+    inputs:
+      ambiente:
+        description: "Onde publicar (development só da branch develop; production só da main)"
+        type: choice
+        options: [development, production]
+        default: development
 
 permissions:
   contents: read
@@ -20,9 +31,55 @@ env:
   IMAGEM: ghcr.io/jaumzitz/fiorinicomex-erp-backend
 
 jobs:
-  construir-e-publicar:
+  decidir:
+    if: github.event_name == 'workflow_dispatch' || vars.DEPLOY_AUTOMATICO == 'true'
     runs-on: ubuntu-latest
-    concurrency: deploy-producao
+    outputs:
+      ambiente: ${{ steps.d.outputs.ambiente }}
+      pasta: ${{ steps.d.outputs.pasta }}
+    steps:
+      - id: d
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            AMB="${{ inputs.ambiente }}"
+          elif [ "${{ github.ref_name }}" = "main" ]; then
+            AMB=production
+          else
+            AMB=development
+          fi
+          # Trava de segurança: produção só sai da main; desenvolvimento só da develop.
+          if [ "$AMB" = "production" ] && [ "${{ github.ref_name }}" != "main" ]; then
+            echo "Produção só pode ser publicada a partir da branch main."; exit 1
+          fi
+          if [ "$AMB" = "development" ] && [ "${{ github.ref_name }}" != "develop" ]; then
+            echo "Desenvolvimento só pode ser publicado a partir da branch develop."; exit 1
+          fi
+          echo "ambiente=$AMB" >> "$GITHUB_OUTPUT"
+          if [ "$AMB" = "production" ]; then echo "pasta=/srv/netuno" >> "$GITHUB_OUTPUT"
+          else echo "pasta=/srv/netuno-dev" >> "$GITHUB_OUTPUT"; fi
+
+  verificar:
+    needs: decidir
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19   # a mesma versão do servidor; confirme que a tag existe
+        env:
+          POSTGRES_PASSWORD: so-para-teste
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      # Valores descartáveis, só deste job (o banco some quando ele termina).
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NOME: netuno_dev
+      DB_NOME_TESTE: netuno_test
+      NETUNO_MIGRADOR_SENHA: teste-migrador-0123456789
+      NETUNO_APP_SENHA: teste-app-0123456789
+      NETUNO_PORTAL_SENHA: teste-portal-0123456789
+      BETTER_AUTH_SECRET: segredo-so-de-teste-0123456789abcdef0123456789
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,21 +89,32 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm audit --omit=dev --audit-level=high
+      - name: Preparar o banco de teste
+        run: |
+          PGPASSWORD=so-para-teste psql -h localhost -U postgres -d postgres \
+            -v ON_ERROR_STOP=1 -f db/preparacao/preparar-banco.sql
+          npm run db:migrate -- teste
+      - run: npm test
 
+  imagens:
+    needs: [decidir, verificar]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Imagem da API
+      - name: Imagem da API (tag = commit)
         uses: docker/build-push-action@v6
         with:
           context: .
           target: api
           push: true
           tags: ${{ env.IMAGEM }}:${{ github.sha }}
-      - name: Imagem das ferramentas (migração, admin)
+      - name: Imagem das ferramentas (migração, administração)
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -54,19 +122,35 @@ jobs:
           push: true
           tags: ${{ env.IMAGEM }}:${{ github.sha }}-ferramentas
 
+  implantar:
+    needs: [decidir, imagens]
+    runs-on: ubuntu-latest
+    # Um deploy por vez em cada ambiente.
+    concurrency: publicar-${{ needs.decidir.outputs.ambiente }}
+    # "production" pode exigir aprovação sua (Settings > Environments > production > Required reviewers).
+    environment: ${{ needs.decidir.outputs.ambiente }}
+    steps:
+      - uses: actions/checkout@v4
       - name: Preparar SSH
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id
           chmod 600 ~/.ssh/id
           printf '%s\n' "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-      - name: Enviar compose, Caddyfile e scripts
+      - name: Enviar compose e scripts
+        env:
+          PASTA: ${{ needs.decidir.outputs.pasta }}
+          HOST: ${{ secrets.VPS_HOST }}
         run: |
-          scp -i ~/.ssh/id deploy/app/compose.yml deploy/app/deploy.sh deploy/app/backup-banco.sh \
-            "deploy@${{ secrets.VPS_HOST }}:/srv/netuno/"
-          scp -i ~/.ssh/id deploy/caddy/Caddyfile "deploy@${{ secrets.VPS_HOST }}:/srv/netuno/Caddyfile"
-          scp -i ~/.ssh/id deploy/app/banco/* "deploy@${{ secrets.VPS_HOST }}:/srv/netuno/banco/"
-      - name: Deploy
+          scp -i ~/.ssh/id deploy/app/compose.yml deploy/app/deploy.sh deploy/app/backup-banco.sh "deploy@$HOST:$PASTA/"
+          scp -i ~/.ssh/id deploy/app/banco/* "deploy@$HOST:$PASTA/banco/"
+          if [ "${{ needs.decidir.outputs.ambiente }}" = "development" ]; then
+            scp -i ~/.ssh/id deploy/app/compose.dev.yml "deploy@$HOST:$PASTA/"
+          fi
+      - name: Publicar
+        env:
+          PASTA: ${{ needs.decidir.outputs.pasta }}
+          HOST: ${{ secrets.VPS_HOST }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | ssh -i ~/.ssh/id "deploy@${{ secrets.VPS_HOST }}" \
-            "docker login ghcr.io -u ${{ github.actor }} --password-stdin && chmod +x /srv/netuno/*.sh && /srv/netuno/deploy.sh ${{ github.sha }}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | ssh -i ~/.ssh/id "deploy@$HOST" \
+            "docker login ghcr.io -u ${{ github.actor }} --password-stdin && chmod +x $PASTA/*.sh && $PASTA/deploy.sh ${{ github.sha }}"
