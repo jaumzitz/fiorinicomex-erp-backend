@@ -55,6 +55,21 @@ Internet ── 443 ──> Caddy (HTTPS automático, headers, arquivos estátic
 | PDF | Playwright/Chromium, reaproveitando o HTML do `NumerarioPreview` | |
 | E-mail | **SMTP do Google Workspace** (já contratado, confirmar) | |
 
+**Por que Caddy e Fastify** (motivos da escolha; não é regra, é registro):
+
+- **Caddy em vez de Nginx:** obtém e renova o certificado HTTPS sozinho (no Nginx
+  seria Certbot mais agendamento, e certificado vencido derruba o sistema);
+  o Caddyfile é curto, o que reduz erro de configuração para quem opera sozinho;
+  TLS moderno e redirecionamento para HTTPS já vêm ligados. Custo: menos material
+  e menos gente que o conhece do que o Nginx, e menos desempenho bruto, o que não
+  pesa neste volume.
+- **Fastify em vez de Express:** validação por esquema e bom suporte a TypeScript,
+  o que encaixa com "toda entrada validada, lista explícita de campos"; hooks por
+  rota e serializadores de log próprios (usados no "negado por padrão" e no log
+  sem dado pessoal); manutenção ativa e mais rápido. Custo: menos tutoriais que o
+  Express. Qualquer um dos dois serviria; trocar agora custaria reescrever rotas e
+  testes sem ganho claro.
+
 Não usar Kubernetes, Keycloak, MinIO nem Redis: cada um é mais um serviço para
 manter e o porte não pede.
 
