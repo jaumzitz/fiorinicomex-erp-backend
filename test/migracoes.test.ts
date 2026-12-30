@@ -186,8 +186,8 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
     }
   })
 
-  it('desfazer as migrações de sequence e de anexos restaura o contador no valor certo', async () => {
-    for (let i = 0; i < 2; i++) {
+  it('desfazer as migrações de auditoria por PI, sequence e anexos restaura o contador no valor certo', async () => {
+    for (let i = 0; i < 3; i++) {
       const r = executarDbmate('rollback', { teste: true, saida: 'capturar' })
       assert.equal(r.status, 0, r.saida.replace(/postgres:\/\/\S+/g, '[url]'))
     }
@@ -245,7 +245,7 @@ describe('migrações em banco vazio', { skip: motivo }, () => {
   })
 
   it('desfaz e refaz as migrações (down funciona)', async () => {
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 8; i++) {
       const r = executarDbmate('rollback', { teste: true, saida: 'capturar' })
       assert.equal(r.status, 0, r.saida.replace(/postgres:\/\/\S+/g, '[url]'))
     }

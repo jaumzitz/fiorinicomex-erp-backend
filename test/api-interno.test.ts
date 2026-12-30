@@ -847,7 +847,7 @@ describe('API interna (banco de teste)', { skip: motivoPular }, () => {
     /** PI com várias operações: criação, status, patch auditado, comentário visível, numerário. */
     async function piComHistorico() {
       const pi = await novoPi()
-      await ok('POST', `/processos/${pi}/status`, { status: 'em_andamento' })
+      await ok('POST', `/processos/${pi}/status`, { status: 'em_transito' })
       await ok('PATCH', `/processos/${pi}`, { numeroDi: '24/1234567-8' })
       const c = await ok('POST', `/processos/${pi}/comentarios`, { texto: 'SEGREDO-DO-COMENTARIO', visivelNoPortal: true }, 201)
       await ok('PATCH', `/processos/${pi}/comentarios/${c.comentarios[0].id}`, { visivelNoPortal: false })
@@ -877,7 +877,7 @@ describe('API interna (banco de teste)', { skip: motivoPular }, () => {
       assert.deepEqual(status.autor, { id: adminId, nome: 'Pessoa de Teste', papel: 'admin' })
       assert.equal(status.entidade, 'processos')
       assert.equal(status.entidadeId, pi)
-      assert.deepEqual(status.mudancas, [{ campo: 'status', antes: 'rascunho', depois: 'em_andamento' }])
+      assert.deepEqual(status.mudancas, [{ campo: 'status', antes: 'aberto', depois: 'em_transito' }])
       const comentario = r.corpo.itens.filter((i: { acao: string }) => i.acao.startsWith('comentario.'))
       assert.ok(comentario.every((i: { entidade: string }) => i.entidade === 'comentarios'))
       assert.deepEqual(comentario[0].mudancas, [{ campo: 'visivelNoPortal', antes: true, depois: false }])

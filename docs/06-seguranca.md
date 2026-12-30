@@ -292,6 +292,9 @@ empresa.
 ## 7. Auditoria e monitoramento
 
 - `Comentario.autor` hoje é texto livre. Com auth real vira `usuario_id`.
+- Leitura: `GET /interno/processos/{id}/auditoria` (admin e desenvolvedor; `docs/07`, seção 2.10). A coluna
+  `processo_id` liga ao PI os eventos dele e das entidades filhas. A resposta omite IP e e-mail, devolve só
+  `{ id, nome, papel }` do autor e filtra chaves sensíveis de `valor_anterior`/`valor_novo` na leitura.
 - Tabela **auditoria** append-only para escritas sensíveis: status do PI,
   numerário, dados bancários, geração e revogação de link, usuários e
   visibilidade no portal.

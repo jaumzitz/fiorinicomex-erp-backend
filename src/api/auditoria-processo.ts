@@ -1,5 +1,5 @@
 // `GET /api/interno/processos/{id}/auditoria`: histórico do PI para a tela de
-// logs (docs/07, seção 2.9). Só leitura; sessão plena como todas as rotas internas.
+// logs (docs/07, seção 2.10). Só leitura; sessão plena como todas as rotas internas.
 import type { FastifyInstance } from 'fastify'
 import { sql, type Kysely } from 'kysely'
 import { z } from 'zod'

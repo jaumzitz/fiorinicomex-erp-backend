@@ -407,7 +407,8 @@ editada.
   com mais de 90 dias. Deve ser chamada por job agendado.
 - **`auditoria`** (append-only): `usuario_id` (nulo para ações do sistema),
   `grupo` no momento da ação, `acao`, `entidade`, `entidade_id`,
-  `valor_anterior`/`valor_novo` (`jsonb`, sem segredos) e `ip_truncado`.
+  `valor_anterior`/`valor_novo` (`jsonb`, sem segredos), `ip_truncado` e `processo_id` (PI do evento, sem FK;
+  migração `20261229000000`, índice parcial por `(processo_id, criado_em desc, id desc)`).
   Trigger bloqueia `UPDATE`, `DELETE` e `TRUNCATE`, e há `REVOKE` para
   `public`. A FK para `usuarios` não tem `on delete` (usuário é soft delete).
   A expurgação por retenção de 5 anos exige rotina de manutenção que

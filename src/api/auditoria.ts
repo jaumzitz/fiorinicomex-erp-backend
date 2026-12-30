@@ -26,7 +26,7 @@ export interface Registro {
   /** Nome da tabela principal, p. ex. `processos`. */
   entidade: string
   entidadeId?: string
-  /** PI a que o evento pertence (docs/07, seção 2.9). */
+  /** PI a que o evento pertence (docs/07, seção 2.10). */
   processoId?: string
   antes?: Record<string, unknown>
   depois?: Record<string, unknown>

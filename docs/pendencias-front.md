@@ -84,7 +84,7 @@ ligado (`docs/07`, seção 2.7). O que muda ou precisa de atenção no front:
    com ids em UUID novos: não dependa de ids como `emp-1` nem `pi-1` em testes
    do front contra a API.
 9. **Ainda não existem** (Etapa 5 em diante): link do
-   PI, `GET .../auditoria`, versão esperada no `PATCH` e `Idempotency-Key`.
+   PI, versão esperada no `PATCH` e `Idempotency-Key`. (`GET .../auditoria` já existe: veja a seção Auditoria do PI.)
 
 ## Etapa 4: anexos e imagens da empresa (2026-12-24)
 
@@ -153,3 +153,102 @@ Rotas e regras em `docs/07`, seção 2.8. O que o front precisa fazer ou saber:
    O modo padrão em produção já é `api`.
 3. Sem sourcemaps e sem `console` fora de desenvolvimento: manter assim.
 
+
+## Auditoria do PI (2026-12-29)
+
+Para a tela de logs do PI (hoje placeholder). Contrato completo: `docs/07`, seção 2.10.
+
+- **Rota:** `GET /api/interno/processos/{id}/auditoria`, com sessão; `admin` e `desenvolvedor` podem ler.
+  `404 nao_encontrado` se o PI não existe.
+- **Parâmetros (todos opcionais):** `acao` (nome exato), `de` e `ate` (`YYYY-MM-DD`, inclusivos, dia de
+  Brasília), `limite` (1 a 100, padrão 50), `cursor` (o `proximoCursor` anterior). Parâmetro desconhecido
+  ou valor inválido dá `422`.
+- **Ordem e paginação:** mais recente primeiro. Para "carregar mais", repita a chamada com
+  `cursor=<proximoCursor>` até vir `null`. Não monte nem interprete o cursor.
+- **Lista vazia:** é normal (PI sem eventos, ou filtro sem resultado): mostre estado vazio, não erro.
+  Eventos anteriores à criação desta coluna foram preenchidos na migração; produtos e fornecedores cotados
+  não geram evento.
+
+Exemplo:
+
+```json
+{
+  "itens": [
+    {
+      "id": "7b0f6c1e-0a3e-4c52-9d6b-2f6e1a9c4d10",
+      "criadoEm": "2026-12-29T14:05:12.481Z",
+      "acao": "processo.status_alterado",
+      "entidade": "processos",
+      "entidadeId": "2a88eaf9-c5e7-416e-ba1a-bc36ab316676",
+      "autor": { "id": "c1d2e3f4-0000-4000-8000-000000000001", "nome": "Maria Silva", "papel": "admin" },
+      "mudancas": [{ "campo": "status", "antes": "aberto", "depois": "em_transito" }]
+    }
+  ],
+  "proximoCursor": null
+}
+```
+
+Tipos sugeridos para `domain.ts` (o tipo é do front):
+
+```ts
+export interface MudancaAuditoria {
+  campo: string
+  antes: unknown // null quando não havia valor
+  depois: unknown
+}
+export interface EventoAuditoria {
+  id: string
+  criadoEm: string // ISO 8601 UTC; formatar em America/Sao_Paulo
+  acao: string
+  entidade: 'processos' | 'comentarios' | 'anexos'
+  entidadeId: string | null
+  autor: { id: string; nome: string; papel: PapelUsuario } | null // null = ação do sistema
+  mudancas: MudancaAuditoria[]
+}
+export interface PaginaAuditoria {
+  itens: EventoAuditoria[]
+  proximoCursor: string | null
+}
+```
+
+Rótulos em português (use um mapa com fallback para o texto da própria `acao`, porque entram ações novas):
+
+| `acao` | Entidade | Rótulo sugerido |
+|---|---|---|
+| `processo.criado` | processos | PI criado (`mudancas`: `numero`, `clienteId`) |
+| `processo.status_alterado` | processos | Status alterado (`status`) |
+| `processo.atualizado` | processos | Dado atualizado (`numeroDi`, `numerarioEnviadoEm`, `numerarioPagoEm`) |
+| `numerario.gravado` | processos | Numerário salvo (`invoice`, `cotacaoMoeda`, `tributos`) |
+| `numerario.liberado` | processos | Numerário liberado |
+| `numerario.liberacao_desfeita` | processos | Liberação do numerário desfeita |
+| `numerario.pago` | processos | Numerário pago (`numerarioPagoEm`) |
+| `numerario.enviado` | processos | Numerário enviado (`numerarioEnviadoEm`) |
+| `numerario.excluido` | processos | Numerário excluído |
+| `comentario.visibilidade_alterada` | comentarios | Visibilidade de comentário no portal alterada (`visivelNoPortal`) |
+| `anexo.enviado` | anexos | Anexo enviado (`tipoMime`, `tamanhoBytes`) |
+| `anexo.visibilidade_alterada` | anexos | Visibilidade de anexo no portal alterada |
+| `anexo.excluido` | anexos | Anexo excluído (`tipoMime`, `tamanhoBytes`) |
+
+Notas para a tela:
+
+1. Os eventos de numerário só trazem o estado novo: `antes` vem `null` e `depois` o valor gravado.
+   `tributos` (em `numerario.gravado`) é uma lista de `{ descricao, valor }`: renderize como lista, não como texto.
+2. `campo` é o nome interno (`camelCase`); traduza os conhecidos e mostre o nome cru para os demais.
+3. Nunca vêm texto de comentário, nome de arquivo, e-mail nem IP. O autor é só `{ id, nome, papel }`;
+   usuário inativado continua com nome. `autor` pode ser `null` (mostre "Sistema").
+4. Mostrar o botão de logs para os dois papéis; não há `403` por papel nesta rota.
+
+## Para o back-end: levantado pelo front (2026-12-30)
+
+Três pontos da implantação, para tratar neste repositório.
+
+1. **CSP do Caddy x estilos injetados (provável, não testado).** `deploy/borda/Caddyfile` usa
+   `default-src 'self'` sem `style-src`, o que proíbe elementos `<style>` criados em tempo de
+   execução. O Radix os cria no travamento de rolagem de janelas e gavetas (`react-remove-scroll`) e
+   nas listas suspensas. Validar contra o build real, com o console aberto, abrindo o drawer do PI,
+   um diálogo e um select. Correção provável: `style-src 'self' 'unsafe-inline'`, mantendo o resto.
+2. **Publicação do front é manual** (`deploy/app/publicar-front.ps1`). A publicação automática por
+   branch no repositório do front ainda não existe.
+3. **Texto desatualizado.** `deploy/app/LEIA-ME.md` (seção "Front-end") e o cabeçalho de
+   `publicar-front.ps1` ainda falam do login mock. Ele foi removido do front (commit `b712f26`):
+   a autenticação real está integrada.

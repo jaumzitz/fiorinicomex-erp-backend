@@ -413,8 +413,8 @@ empresa (os dois papéis veem tudo); o isolamento por empresa é do portal.
 `configuracao_seguranca.atualizada`. Sem texto de comentário, contatos, e-mails,
 senhas nem tokens.
 
-**Pendente neste grupo:** link do PI (etapas seguintes); `GET /interno/processos/{id}/auditoria`;
-limite de requisições nas rotas `/interno`. Anexos e imagens da empresa: seção 2.8.
+**Pendente neste grupo:** link do PI (etapas seguintes);
+limite de requisições nas rotas `/interno`. Leitura da auditoria do PI: seção 2.10. Anexos e imagens da empresa: seção 2.8.
 
 ### 2.8 Anexos, logo e ícone (Etapa 4, 2026-12-24)
 
@@ -514,6 +514,30 @@ Padrão inicial: todos, 25 MB. Teto rígido de tamanho: 25 MB. Logo e ícone nã
 **Fora desta etapa**: download pelo portal e pelo link do PI (a regra `visivelNoPortal` já está
 no banco e nas views `portal.*`; as rotas entram com o portal), antivírus (docs/08, seção 5) e cota
 de disco por PI.
+
+### 2.10 Auditoria do PI (2026-12-29)
+
+`GET /interno/processos/{id}/auditoria`: histórico do PI para a tela de logs. Sessão plena; `admin` e
+`desenvolvedor` leem. `404 nao_encontrado` se o PI não existe, `400 requisicao_invalida` se o id não é UUID.
+Só leitura (a tabela é append-only; `netuno_app` só tem `INSERT` e `SELECT`).
+
+- **Query** (estrita; parâmetro desconhecido dá `422`): `acao` (nome exato, ex. `processo.status_alterado`),
+  `de` e `ate` (`YYYY-MM-DD`, inclusivos, dia em `America/Sao_Paulo`; `de` > `ate` dá `422`), `limite`
+  (1 a 100, padrão 50) e `cursor` (o `proximoCursor` da página anterior; inválido dá `422`).
+- **Ordem**: do mais recente ao mais antigo (desempate por id). Paginação por cursor opaco, estável mesmo
+  com eventos novos chegando.
+- **Resposta**: `{ itens: EventoAuditoria[], proximoCursor: string | null }`; `null` na última página.
+  `EventoAuditoria`: `id`, `criadoEm` (ISO 8601 UTC), `acao`, `entidade` (`processos`, `comentarios` ou
+  `anexos`), `entidadeId`, `autor` (`{ id, nome, papel }`, `papel` o do momento da ação; `null` para ações
+  do sistema; usuário inativo continua aparecendo) e `mudancas: { campo, antes, depois }[]` (só campos que
+  mudaram; `null` onde não havia valor).
+- **Ligação ao PI**: coluna `auditoria.processo_id` (migração `20261229000000`, preenchida também para o
+  histórico anterior). Os pontos que auditam o PI, o numerário, os comentários e os anexos gravam o id do PI.
+  Produtos e fornecedores cotados não são auditados hoje, logo não aparecem.
+- **Não saem**: IP, e-mail do autor, `usuarioId`/`grupo` crus, `processoId` (é só a ligação) e qualquer chave
+  de `valor_anterior`/`valor_novo` com nome de senha, token, TOTP, código, hash, e-mail, documento ou dado
+  bancário (filtro na leitura, defesa em profundidade). Texto de comentário e nome de arquivo nunca são gravados.
+- `Cache-Control: no-store`. Uma consulta com `join` em `usuarios` (sem N+1).
 
 ## 3. Rotas do portal (`/portal/*`)
 
@@ -643,9 +667,8 @@ sessão interna. A sessão do OTP fica em memória, nunca em `localStorage`.
   empresa precisa de rotas internas
   (algo como `/interno/empresas/{id}/portal-usuarios`) e **[DOMÍNIO]** de um
   tipo em `domain.ts`, que hoje não existe. Fica para quando o portal entrar.
-- **Auditoria**: a tela de logs do PI (hoje placeholder) leria a tabela
-  `auditoria` (`GET /interno/processos/{id}/auditoria`), sem tipo em
-  `domain.ts` ainda.
+- **Auditoria**: a rota de leitura do PI existe (seção 2.10); falta o tipo em `domain.ts`, que é do front
+  (sugestão em `docs/pendencias-front.md`).
 - **Geração do PDF do numerário** e envio real de e-mail: o contrato só
   reserva `numerario/enviar`. Rotas de PDF virão com a geração.
 - **BI e Boas-vindas**: hoje calculam no front a partir da lista de
