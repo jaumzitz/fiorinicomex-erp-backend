@@ -672,18 +672,24 @@ describe('API interna (banco de teste)', { skip: motivoPular }, () => {
       assert.equal(orfas.rows[0]!.n, 0)
     })
 
-    it('desenvolvedor não cria usuário nem muda papel; faz o resto', async () => {
+    it('desenvolvedor só ajusta o próprio nome e cargo; o resto de usuários é do admin', async () => {
       await recusa('POST', '/usuarios', { nome: 'X', email: emailNovo() }, 403, 'proibido', undefined, dev)
       const alvo = await ok('POST', '/usuarios', { nome: 'Alvo', email: emailNovo(), papel: 'desenvolvedor' }, 201)
       await recusa('PATCH', `/usuarios/${alvo.id}`, { papel: 'admin' }, 403, 'proibido', undefined, dev)
-      const nome = await ok('PATCH', `/usuarios/${alvo.id}`, { nome: 'Alvo 2', cargo: 'Dev' }, 200, dev)
-      assert.equal(nome.nome, 'Alvo 2')
-      assert.equal((await ok('POST', `/usuarios/${alvo.id}/inativar`, {}, 200, dev)).ativo, false)
-      assert.equal((await ok('POST', `/usuarios/${alvo.id}/reativar`, {}, 200, dev)).ativo, true)
-      // O que o desenvolvedor faz fica registrado com o papel dele.
-      const [reg] = await auditadas('usuario.atualizado', alvo.id)
+      // Editar outra pessoa, inativar e reativar: só admin (e nada muda).
+      await recusa('PATCH', `/usuarios/${alvo.id}`, { nome: 'Alvo 2' }, 403, 'proibido', undefined, dev)
+      await recusa('POST', `/usuarios/${alvo.id}/inativar`, {}, 403, 'proibido', undefined, dev)
+      await ok('POST', `/usuarios/${alvo.id}/inativar`, {}, 200)
+      await recusa('POST', `/usuarios/${alvo.id}/reativar`, {}, 403, 'proibido', undefined, dev)
+      assert.equal((await ok('GET', '/usuarios')).find((u: { id: string }) => u.id === alvo.id).ativo, false)
+      await ok('POST', `/usuarios/${alvo.id}/reativar`, {}, 200)
+      // O próprio nome e cargo ele ajusta, e fica registrado com o papel dele.
+      const eu = await ok('PATCH', `/usuarios/${devId}`, { nome: 'Dev Ajustado', cargo: 'Dev' }, 200, dev)
+      assert.equal(eu.nome, 'Dev Ajustado')
+      const [reg] = await auditadas('usuario.atualizado', devId)
       assert.equal(reg!.usuarioId, devId)
       assert.equal(reg!.grupo, 'desenvolvedor')
+      await recusa('PATCH', `/usuarios/${devId}`, { papel: 'admin' }, 403, 'proibido', undefined, dev)
       // Ele usa o resto do sistema normalmente.
       await ok('POST', '/processos', { clienteId, modal: 'aereo' }, 201, dev)
       await ok('PATCH', '/preferencias', { separadorNumeroPi: 'hifen' }, 200, dev)
@@ -722,16 +728,16 @@ describe('API interna (banco de teste)', { skip: motivoPular }, () => {
       const outro = await cenario.criarUsuario('admin')
       await sql`update usuarios set ativo = false where papel = 'admin' and id not in (${adminId}, ${outro.id})`.execute(cenario.db)
       await recusa('POST', `/usuarios/${adminId}/inativar`, {}, 409, 'auto_inativacao')
-      // Com o outro admin ativo, o desenvolvedor pode inativar o da sessão? Sim; mas não os dois.
+      // Com o outro admin ativo, o admin da sessão pode inativar o outro; os dois, não.
       assert.equal((await ok('POST', `/usuarios/${outro.id}/inativar`, {})).ativo, false)
       // Agora o admin da sessão é o último.
       await recusa('POST', `/usuarios/${adminId}/inativar`, {}, 409, 'auto_inativacao')
-      await recusa('POST', `/usuarios/${adminId}/inativar`, {}, 409, 'ultimo_admin', undefined, dev)
+      await recusa('POST', `/usuarios/${adminId}/inativar`, {}, 403, 'proibido', undefined, dev)
       await recusa('PATCH', `/usuarios/${adminId}`, { papel: 'desenvolvedor' }, 409, 'ultimo_admin')
       assert.equal((await ok('GET', '/usuarios')).find((u: { id: string }) => u.id === adminId).ativo, true)
       // Promover o outro de volta libera.
       assert.equal((await ok('POST', `/usuarios/${outro.id}/reativar`, {})).ativo, true)
-      assert.equal((await ok('POST', `/usuarios/${outro.id}/inativar`, {}, 200, dev)).ativo, false)
+      assert.equal((await ok('POST', `/usuarios/${outro.id}/inativar`, {}, 200)).ativo, false)
     })
   })
 

@@ -46,6 +46,28 @@ const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 const caminhoDe = (url: string) => url.split('?')[0] ?? ''
 
+/**
+ * Erro no log sem dado de usuário. O serializador padrão copia `message` e todas as
+ * propriedades do erro; no `pg` isso inclui `detail` ("Key (email)=(x@y) already
+ * exists") e `where`. Aqui vão só o tipo, o código, o nome da restrição e da tabela e
+ * os quadros da pilha (sem a primeira linha, que repete a mensagem).
+ */
+export function serializarErro(erro: unknown): { type: string; message: string; stack: string; [chave: string]: unknown } {
+  const base = { message: '[omitida]', stack: '' }
+  if (!erro || typeof erro !== 'object') return { ...base, type: typeof erro }
+  const e = erro as { name?: unknown; code?: unknown; constraint?: unknown; table?: unknown; stack?: unknown }
+  const texto = (v: unknown) => (typeof v === 'string' ? v.slice(0, 100) : undefined)
+  const pilha = typeof e.stack === 'string' ? e.stack.split('\n').slice(1, 8).map((l) => l.trim()).join('\n') : ''
+  return {
+    type: texto(e.name) ?? 'Error',
+    message: '[omitida]',
+    stack: pilha,
+    codigo: texto(e.code),
+    restricao: texto(e.constraint),
+    tabela: texto(e.table),
+  }
+}
+
 export async function criarApp(opcoes: OpcoesApp): Promise<FastifyInstance> {
   const app = Fastify({
     trustProxy: opcoes.auth?.trustProxy ?? false,
@@ -55,6 +77,7 @@ export async function criarApp(opcoes: OpcoesApp): Promise<FastifyInstance> {
       serializers: {
         // Sem a query (pode carregar dado pessoal ou token) e sem headers.
         req: (req) => ({ method: req.method, url: caminhoDe(req.url ?? '').replace(/(\/reset-password\/)[^/]+/, '$1[token]') }),
+        err: serializarErro,
       },
     },
     frameworkErrors: (_erro, _req, reply) => {

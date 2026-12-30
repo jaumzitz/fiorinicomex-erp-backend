@@ -305,6 +305,24 @@ Decididas: desenvolvedor com acesso a produção; link com OTP por e-mail
 mascarado; MFA obrigatório no portal; retenção de 5 anos; TOTP; sem WAF no
 início.
 
+**Revisão de segurança (2026-12-29).** Corrigido: inativar, reativar e editar
+outra pessoa passaram a exigir `admin`; o log de erro 500 não grava mais
+`message`, `detail` nem `where` do `pg` (`serializarErro` em `src/app.ts`).
+Abertos:
+
+- **Decidir** quem pode alterar `empresa-config` (inclui dados bancários que vão
+  no numerário) e `configuracao-seguranca`: hoje `admin` e `desenvolvedor`.
+- **Node.js**: o ambiente local roda 22.14.0, anterior a várias correções de
+  segurança de 2026 (Brotli, HTTP/2, `dns`). Usar a última 22.x LTS no
+  Dockerfile e local; `engines` pede só `>=22`.
+- **Caddy** (Etapa 5): HSTS, limite de requisições nas rotas `/interno` e em
+  `/api/publico/identidade/*` (consulta o banco a cada pedido, sem sessão).
+- Bloqueio por conta no login permite travar o admin por até 60 min errando a
+  senha de propósito; limites em memória zeram ao reiniciar.
+- Manter as dependências em dia (`npm audit` em cada entrega): em 2026 houve
+  advisories de `better-auth`, `@fastify/multipart` e `kysely`; as versões
+  instaladas já têm as correções.
+
 Falta implementar: role de **escrita** para o
 fluxo do OTP (`netuno_portal_leitura` só lê), job de
 `limpar_link_efemeros()`, expurgo após 5 anos, limite de requisições nas

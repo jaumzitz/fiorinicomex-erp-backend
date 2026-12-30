@@ -44,7 +44,7 @@ Internet ── 443 ──> Caddy (HTTPS automático, headers, arquivos estátic
 | Peça | Escolha | Observação |
 |---|---|---|
 | Proxy e front | **Caddy** | |
-| API | **Node LTS + Fastify**, validação com Zod, tipos espelhados do `domain.ts` do front | |
+| API | **Node LTS + Fastify**, validação com Zod, tipos espelhados do `domain.ts` do front | Imagem com a **última 22.x** (o Node 22.14.0 tem correções de segurança de 2026 pendentes). Reconstruir a imagem a cada release de segurança do Node. |
 | Banco | **PostgreSQL 17** em container, volume próprio | |
 | Autenticação | **Better Auth** dentro da API (sessão no Postgres, TOTP) | |
 | Arquivos | **Disco local**, fora da raiz web, servidos só pela API | |
@@ -173,7 +173,8 @@ versão**.
   gerenciador de senhas.
 - Limite de requisições na API (`@fastify/rate-limit`), mais rígido em login,
   OTP e link.
-- Headers de segurança (CSP, HSTS etc.) no Caddy.
+- Headers de segurança (CSP, HSTS etc.) no Caddy. A API não envia HSTS.
+- Limite de requisições no Caddy também em `/api/publico/identidade/*` (sem sessão, consulta o banco a cada pedido) e nas rotas `/api/interno`.
 - O link de redefinir senha e de convite leva o token na URL: o log de acesso
   do Caddy e da API **não pode gravá-lo** (ver
   [07-contrato-api.md](07-contrato-api.md)).

@@ -46,7 +46,7 @@ const emailLivre = async (db: Kysely<Banco>, email: string) =>
 
 const papel = z.enum(PAPEIS_USUARIO)
 
-/** Só `admin` cria usuário ou muda papel: senão o papel deixaria de ser um limite (docs/07, seção 2.5). */
+/** Só `admin` cria, edita outra pessoa, muda papel, inativa ou reativa: senão o papel deixaria de ser um limite (docs/07, seção 2.5). */
 function exigirAdmin(ator: Ator) {
   if (ator.papel !== 'admin') throw proibido()
 }
@@ -123,7 +123,8 @@ export function rotasUsuarios(app: FastifyInstance, db: Kysely<Banco>, servico: 
       z.strictObject({ nome: textoObrigatorio(200).optional(), cargo: textoOpcional(100), papel: papel.optional() }),
       req.body,
     )
-    if (dados.papel !== undefined) exigirAdmin(ator)
+    // Mudar papel, ou editar outra pessoa, é do admin. Quem não é admin só ajusta o próprio nome e cargo.
+    if (dados.papel !== undefined || usuarioId !== ator.id) exigirAdmin(ator)
     return db.transaction().execute(async (trx) => {
       const atual = await exigirUsuario(trx, usuarioId)
       if (dados.papel && dados.papel !== atual.papel && atual.papel === 'admin' && atual.ativo) {
@@ -149,6 +150,8 @@ export function rotasUsuarios(app: FastifyInstance, db: Kysely<Banco>, servico: 
       semCorpo(req.body)
       const usuarioId = parametroId(req.params.id)
       const ator = atorDe(req)
+      // Inativar e reativar mexem em quem acessa o sistema: só admin.
+      exigirAdmin(ator)
       const { usuario, authId } = await db.transaction().execute(async (trx) => {
         const atual = await exigirUsuario(trx, usuarioId)
         if (atual.ativo !== ativo) {

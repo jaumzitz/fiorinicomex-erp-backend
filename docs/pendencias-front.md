@@ -141,3 +141,15 @@ Rotas e regras em `docs/07`, seção 2.8. O que o front precisa fazer ou saber:
    e a seleção atual), `PUT` com `{ tiposPermitidos: string[], tamanhoMaximoMb: 1..25 }` (os dois campos,
    pelo menos um tipo) e `POST .../restaurar-padrao`. Tipo desabilitado no upload: `422 tipo_nao_permitido`;
    acima do limite: `422 acima_do_maximo`. A mudança vale no próximo upload; anexos já enviados seguem baixáveis.
+
+## Revisão de segurança (2026-12-29)
+
+1. **Usuários:** o `desenvolvedor` recebe `403 proibido` em `PATCH /usuarios/{id}` de outra pessoa,
+   em `inativar` e `reativar`. Ele só edita o próprio `nome` e `cargo`. Esconder esses botões para o
+   papel `desenvolvedor` (junto de "criar usuário" e "mudar papel").
+2. **Build de produção:** o bundle (~580 KB) leva os dados mock (`mock-data`, ex.: `dev@fiorinicomex.com.br`,
+   CNPJs fictícios, `PI-994`) e o provedor de autenticação mock. Não há segredo, mas dá para tirar
+   do build de produção (importação dinâmica só em desenvolvimento, ou `define` do Vite que elimine o ramo).
+   O modo padrão em produção já é `api`.
+3. Sem sourcemaps e sem `console` fora de desenvolvimento: manter assim.
+

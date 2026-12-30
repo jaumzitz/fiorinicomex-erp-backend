@@ -294,14 +294,15 @@ O catálogo é identificado por `TributoCatalogo.id`.
 |---|---|---|---|
 | `GET /interno/usuarios` | query: `ativo` | `Usuario[]` | Nunca devolve `auth_id` nem dado de autenticação. |
 | `POST /interno/usuarios` | `{ nome, email, cargo?, papel }` | `201` + `Usuario` | Convite: cria a conta de acesso e a linha em `usuarios`, e envia o e-mail de convite. Auto-cadastro continua desligado. **[AUD]** |
-| `PATCH /interno/usuarios/{id}` | `{ nome?, cargo?, papel? }` | `Usuario` | `email` imutável **[DECISÃO]** (é o login; trocar exige fluxo próprio). **[AUD]** |
-| `POST /interno/usuarios/{id}/inativar` / `reativar` | | `Usuario` | `ativo = false` **e** apaga as sessões. `409` ao inativar a si mesmo ou o **último admin ativo** (evita ficar sem acesso, ver break-glass em docs/06, 2.1). **[AUD]** |
+| `PATCH /interno/usuarios/{id}` | `{ nome?, cargo?, papel? }` | `Usuario` | `email` imutável **[DECISÃO]** (é o login; trocar exige fluxo próprio). `admin` edita qualquer um; o `desenvolvedor` só o próprio `nome` e `cargo` (`403 proibido` no resto). **[AUD]** |
+| `POST /interno/usuarios/{id}/inativar` / `reativar` | | `Usuario` | **Só `admin`** (`403` para o desenvolvedor). `ativo = false` **e** apaga as sessões. `409` ao inativar a si mesmo ou o **último admin ativo** (evita ficar sem acesso, ver break-glass em docs/06, 2.1). **[AUD]** |
 
-**[DECISÃO]** só `admin` cria usuário ou altera `papel` (escalonamento de
-privilégio: se o desenvolvedor pudesse promover alguém a `admin`, o papel
-deixaria de ser um limite). Leitura da lista e as demais rotas valem para os
-dois papéis. É a única diferença entre `admin` e `desenvolvedor` que proponho;
-se o desenvolvedor deve poder tudo, basta remover a restrição no handler.
+**[DECISÃO]** só `admin` cria usuário, altera `papel`, edita outra pessoa,
+inativa ou reativa (escalonamento de privilégio: se o desenvolvedor pudesse
+promover alguém a `admin`, ou reativar a conta de um ex-usuário, o papel
+deixaria de ser um limite). O desenvolvedor lê a lista e ajusta só o próprio
+`nome` e `cargo`. As demais rotas valem para os dois papéis (ver a pendência
+sobre `empresa-config` e `configuracao-seguranca` em docs/06, seção 8).
 
 ### 2.6 Preferências, empresa e segurança (singletons)
 
@@ -384,8 +385,8 @@ onde ele difere da proposta acima, **vale o que está aqui**.
 - *Catálogo*: `PATCH` só `padrao` (renomear: `422`). `POST` de nome já existente
   responde `200` (reativando, se estava inativo).
 - *Usuários*: `papel` padrão `admin`; `PATCH` só `nome`, `cargo` e `papel` (e-mail
-  imutável); nunca devolve `auth_id`. **Só `admin` cria usuário e muda `papel`**
-  (`403 proibido` para o desenvolvedor); o resto vale para os dois papéis.
+  imutável); nunca devolve `auth_id`. **Só `admin` cria usuário, muda `papel`, edita outra pessoa, inativa e reativa**
+  (`403 proibido` para o desenvolvedor, que só ajusta o próprio `nome` e `cargo`); o resto vale para os dois papéis.
   `409`: `email_duplicado`, `auto_inativacao`, `ultimo_admin` (inativar ou
   rebaixar o último admin ativo). Inativar apaga as sessões. Convite por e-mail:
   `docs/06`, seção 2.7.
