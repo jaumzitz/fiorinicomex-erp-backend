@@ -28,6 +28,10 @@ homologação. O build roda no GitHub Actions, não no servidor.
 O WordPress e o domínio que já estão na Hostinger **não são tocados**: o VPS é
 separado.
 
+**Decidido em 2026-12-29:** PostgreSQL **19**, em container. E-mail enviado por
+uma conta do **Google Workspace** criada para o software (SMTP; a senha de app
+fica só no `.env` do servidor).
+
 ## 2. Arquitetura
 
 Tudo em Docker Compose, num único host:
@@ -45,7 +49,7 @@ Internet ── 443 ──> Caddy (HTTPS automático, headers, arquivos estátic
 |---|---|---|
 | Proxy e front | **Caddy** | |
 | API | **Node LTS + Fastify**, validação com Zod, tipos espelhados do `domain.ts` do front | Imagem com a **última 22.x** (o Node 22.14.0 tem correções de segurança de 2026 pendentes). Reconstruir a imagem a cada release de segurança do Node. |
-| Banco | **PostgreSQL 17** em container, volume próprio | |
+| Banco | **PostgreSQL 19** em container, volume próprio | |
 | Autenticação | **Better Auth** dentro da API (sessão no Postgres, TOTP) | |
 | Arquivos | **Disco local**, fora da raiz web, servidos só pela API | |
 | PDF | Playwright/Chromium, reaproveitando o HTML do `NumerarioPreview` | |
@@ -59,7 +63,7 @@ Mesma origem para front e API (`/api`) dispensa CORS e permite cookie
 
 ## 3. Banco de dados
 
-**Instância:** PostgreSQL 17, nunca exposto à internet. Acesso administrativo
+**Instância:** PostgreSQL 19, nunca exposto à internet. Acesso administrativo
 só por túnel SSH (porta presa em `127.0.0.1`).
 
 **Ajustes iniciais (VPS de 8 GB compartilhado):**
@@ -219,7 +223,7 @@ backup, migração, `docker compose up -d`, teste de saúde. Voltar atrás =
 subir a tag anterior (migrações precisam ser compatíveis com a versão
 anterior).
 
-Desenvolvimento local: PostgreSQL 17 instalado no Windows, sem Docker.
+Desenvolvimento local: PostgreSQL 19 instalado no Windows, sem Docker.
 Este repositório é o do back-end; o compose, o Caddyfile e os scripts ficam em
 `deploy/`.
 
