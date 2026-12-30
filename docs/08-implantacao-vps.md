@@ -261,7 +261,9 @@ criptografada (restic) na Magalu Cloud, no Brasil (cerca de R$ 2 a 10/mês).
 GitHub Actions: type-check, lint e build → imagens no GHCR → por SSH no VPS:
 backup, migração, `docker compose up -d`, teste de saúde. Voltar atrás =
 subir a tag anterior (migrações precisam ser compatíveis com a versão
-anterior).
+anterior). Implementado em `deploy/app/` (Dockerfile na raiz, `compose.yml`, `deploy.sh`,
+workflow `.github/workflows/deploy.yml`, hoje só por disparo manual); passo a
+passo em `deploy/app/LEIA-ME.md`. Falta o `lint` do back-end (não existe script).
 
 Desenvolvimento local: PostgreSQL 19 instalado no Windows, sem Docker.
 Este repositório é o do back-end; o compose, o Caddyfile e os scripts ficam em

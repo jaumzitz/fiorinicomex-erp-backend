@@ -8,6 +8,7 @@ acesso ao VPS (restaria o console do painel da Hostinger e reinstalar a chave).
 | O quê | Onde está | Onde guardar |
 |---|---|---|
 | Chave SSH **privada** do VPS | `C:\Users\<você>\.ssh\netuno_vps` | gerenciador de senhas (anexo) ou pendrive criptografado |
+| Chave SSH **privada** do deploy | `C:\Users\<você>\.ssh\netuno_deploy` | gerenciador de senhas; também vai (cópia) para o segredo `VPS_SSH_KEY` do GitHub |
 | Frase-senha dessa chave | só na sua cabeça | gerenciador de senhas |
 | Chave pública `netuno_vps.pub` | `C:\Users\<você>\.ssh\` | junto da privada (dá para regerar, mas guarde) |
 | Outras chaves em `.ssh` (GitHub etc.) | `C:\Users\<você>\.ssh\` | idem; confira o que há na pasta inteira |

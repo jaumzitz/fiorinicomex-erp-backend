@@ -19,7 +19,7 @@ teste "atualizações automáticas ligadas" grep -q 'Unattended-Upgrade "1"' /et
 echo "SSH (valores em vigor)"
 teste "root não entra" grep -qi '^permitrootlogin no' <<<"$SSHD"
 teste "senha desligada" grep -qi '^passwordauthentication no' <<<"$SSHD"
-teste "só $USUARIO entra" grep -qi "^allowusers $USUARIO\$" <<<"$SSHD"
+teste "só $USUARIO (e deploy, se criado) entram" grep -qiE "^allowusers ($USUARIO( deploy)?|deploy $USUARIO)\$" <<<"$SSHD"
 teste "chave do $USUARIO instalada" test -s "/home/$USUARIO/.ssh/authorized_keys"
 
 echo "Rede"

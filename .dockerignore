@@ -1,0 +1,14 @@
+node_modules
+dist
+tmp
+.env
+.env.*
+!.env.example
+.git
+.github
+.claude
+deploy
+docs
+referencia
+test
+*.log

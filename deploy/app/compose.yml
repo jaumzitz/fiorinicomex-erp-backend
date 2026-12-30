@@ -1,0 +1,152 @@
+# Netuno ERP em produção. Vive em /srv/netuno/ no servidor, junto de .env,
+# Caddyfile e banco/. Só o Caddy publica portas (o Docker contorna o ufw).
+name: netuno
+
+x-comum: &comum
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  postgres:
+    <<: *comum
+    image: postgres:${TAG_POSTGRES:?defina TAG_POSTGRES}
+    # Postgres 18+: o volume vai em /var/lib/postgresql (dados em .../19/docker).
+    volumes:
+      - pgdados:/var/lib/postgresql
+      - ./banco/10-preparar.sh:/docker-entrypoint-initdb.d/10-preparar.sh:ro
+      - ./banco/preparar-banco-producao.sql:/preparacao/preparar-banco-producao.sql:ro
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SENHA:?}
+      DB_NOME: ${DB_NOME:-netuno}
+      NETUNO_MIGRADOR_SENHA: ${NETUNO_MIGRADOR_SENHA:?}
+      NETUNO_APP_SENHA: ${NETUNO_APP_SENHA:?}
+      NETUNO_PORTAL_SENHA: ${NETUNO_PORTAL_SENHA:?}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --encoding=UTF8 --locale=C.UTF-8"
+      TZ: America/Sao_Paulo
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=50
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - log_min_duration_statement=500ms
+      - -c
+      - timezone=America/Sao_Paulo
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d $${DB_NOME:-netuno}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    mem_limit: 2g
+    cpus: 1.5
+    networks: [fundo]
+    # Sem "ports:": o banco nunca sai da rede interna.
+
+  api:
+    <<: *comum
+    image: ${IMAGEM_API:?}:${TAG_API:?defina TAG_API}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &ambiente-api
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      LOG_LEVEL: ${LOG_LEVEL:-warn}
+      TRUST_PROXY: "true"
+      COOKIE_SEGURO: "true"
+      URL_PUBLICA: ${URL_PUBLICA:?}
+      ORIGENS_PERMITIDAS: ${ORIGENS_PERMITIDAS:-}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?}
+      ARMAZENAMENTO_DIR: /srv/netuno/anexos
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NOME: ${DB_NOME:-netuno}
+      DB_SSLMODE: disable   # rede interna do Docker, mesma máquina
+      NETUNO_APP_SENHA: ${NETUNO_APP_SENHA:?}
+      NETUNO_PORTAL_SENHA: ${NETUNO_PORTAL_SENHA:?}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USUARIO: ${SMTP_USUARIO:-}
+      SMTP_SENHA: ${SMTP_SENHA:-}
+      SMTP_REMETENTE_NOME: ${SMTP_REMETENTE_NOME:-}
+      SMTP_REMETENTE_ENDERECO: ${SMTP_REMETENTE_ENDERECO:-}
+      TZ: America/Sao_Paulo
+    volumes:
+      - /srv/netuno/anexos:/srv/netuno/anexos
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/saude').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 1g
+    cpus: 1.0
+    networks: [fundo, web]   # web: saída para o SMTP e acesso do Caddy
+
+  caddy:
+    <<: *comum
+    image: caddy:${TAG_CADDY:?defina TAG_CADDY}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMINIO_ERP: ${DOMINIO_ERP:?}
+      EMAIL_ACME: ${EMAIL_ACME:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /srv/netuno/front:/srv/front:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+    cpus: 0.5
+    networks: [web]
+
+  # Tarefas administrativas sob demanda (não sobe com "up"):
+  #   docker compose run --rm ferramentas npm run db:migrate
+  ferramentas:
+    image: ${IMAGEM_API:?}:${TAG_API:?}-ferramentas
+    profiles: ["ferramentas"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *ambiente-api
+      HOST: 127.0.0.1
+      NETUNO_MIGRADOR_SENHA: ${NETUNO_MIGRADOR_SENHA:?}
+    volumes:
+      - /srv/netuno/anexos:/srv/netuno/anexos
+    mem_limit: 512m
+    networks: [fundo]
+
+networks:
+  fundo:
+    internal: true   # sem acesso à internet: postgres e ferramentas
+  web: {}
+
+volumes:
+  pgdados: {}
+  caddy_data: {}
+  caddy_config: {}
