@@ -203,6 +203,10 @@ portas fora de 587/465, `SMTP_MODO_TLS` (`starttls` ou `implicito`).
 
 ## 6. Segurança do servidor
 
+**Decidido em 2026-12-29:** sem restrição de acesso por IP ou VPN por ora; a
+defesa é senha + TOTP, limite de tentativas, `fail2ban` e firewall. Passos em
+`deploy/rede/LEIA-ME.md`; Caddyfile em `deploy/caddy/`.
+
 - Conta Hostinger com **2FA** (ela controla servidor e DNS).
 - SSH só por chave, sem login de root, usuário próprio de deploy.
 - Firewall do painel da Hostinger **e** `ufw`: só 22, 80 e 443. O Docker

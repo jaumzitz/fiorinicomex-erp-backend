@@ -1,0 +1,94 @@
+# Caddy do Netuno ERP (entrega 2). Roda no compose; fala com a API pela rede
+# interna do Docker (api:3000). É o ÚNICO serviço que publica portas (80 e 443).
+#
+# Variáveis (vêm do compose / .env do servidor):
+#   DOMINIO_ERP     netuno.fiorinicomex.com.br
+#   EMAIL_ACME      e-mail para avisos de certificado (Let's Encrypt)
+#
+# O portal (portal.fiorinicomex.com.br) ainda não existe: fica comentado no fim.
+
+{
+	email {$EMAIL_ACME}
+	# Teste primeiro com o ambiente de homologação do Let's Encrypt para não
+	# estourar o limite de certificados; remova a linha para o certificado real.
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+# Cabeçalhos comuns. HSTS só no Caddy: a API não envia.
+(seguranca) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+	}
+}
+
+# Log de acesso sem token (convite e redefinição levam ?token= na URL) e sem
+# cookie. Vai para stdout; o Docker faz a rotação (entrega 3).
+(log_seguro) {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			request>uri query {
+				delete token
+			}
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+			request>headers>Set-Cookie delete
+			resp_headers>Set-Cookie delete
+		}
+	}
+}
+
+{$DOMINIO_ERP} {
+	import seguranca
+	import log_seguro
+	encode zstd gzip
+
+	header {
+		# O front é estático e mesma origem da API: CSP fechada.
+		# Validar contra o build real do front (estilos inline, fontes, imagens).
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	# Teto de corpo: 25 MB é o limite de anexo da API.
+	request_body {
+		max_size 26MB
+	}
+
+	handle /api/* {
+		reverse_proxy api:3000 {
+			# O Caddy já envia X-Forwarded-For/Proto; a API roda com TRUST_PROXY=true.
+			health_uri /api/saude
+			health_interval 30s
+		}
+	}
+
+	# Front: build do Vite copiado para /srv/front (volume somente leitura).
+	handle {
+		root * /srv/front
+		# Arquivos com hash no nome podem ser cacheados; o index.html, não.
+		@hash path /assets/*
+		header @hash Cache-Control "public, max-age=31536000, immutable"
+		@index path / /index.html
+		header @index Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Portal do cliente (fora do escopo por enquanto). Domínio separado isola
+# cookies e CSP; Referrer-Policy: no-referrer por causa do token do link.
+# portal.fiorinicomex.com.br {
+# 	import seguranca
+# 	import log_seguro
+# 	header Referrer-Policy "no-referrer"
+# 	...
+# }
+
+# O Caddy redireciona 80 -> 443 sozinho para o domínio acima. Acesso pelo IP ou
+# por nome desconhecido não tem site nem certificado: não responde nada útil.
